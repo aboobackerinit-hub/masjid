@@ -1,0 +1,59 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function own(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    match /profiles/{uid} {
+      allow read: if own(uid);
+      allow create, delete: if false;
+      allow update: if own(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+    }
+
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /courses/{courseId} {
+      allow get, list: if resource.data.state == 'published';
+      allow write: if false;
+
+      match /modules/{moduleId} {
+        allow read, write: if false;
+        match /lessons/{lessonId} {
+          allow read, write: if false;
+        }
+      }
+    }
+
+    match /announcements/{announcementId} {
+      allow get, list: if resource.data.isPublished == true;
+      allow write: if false;
+    }
+
+    match /enrollments/{enrollmentId} {
+      allow get, list: if signedIn() && resource.data.studentUid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /payments/{paymentId} {
+      allow get, list: if signedIn() && resource.data.studentUid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /refundRequests/{requestId} {
+      allow get, list: if signedIn() && resource.data.studentUid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

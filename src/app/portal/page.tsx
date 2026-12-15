@@ -1,0 +1,78 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { CourseCard } from "@/components/course-card";
+import { LogoutButton } from "@/components/logout-button";
+import { RequestRefundForm } from "@/components/request-refund-form";
+import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
+import { getFirebaseIdentity, getFirebaseProfile } from "@/lib/firebase/server-auth";
+import { formatPrice, getPublishedAnnouncements, mapFirebaseCourse, type Course } from "@/lib/courses";
+
+export const dynamic = "force-dynamic";
+
+const roleNames: Record<string, string> = {
+  student: "Student", tutor: "Tutor", mentor: "Mentor", manager: "Manager", super_admin: "Super administrator",
+};
+
+export default async function PortalPage({ searchParams }: { searchParams: Promise<{ enrolled?: string; refund?: string }> }) {
+  const params = await searchParams;
+  if (!isFirebaseAdminConfigured()) {
+    return <section className="section"><div className="shell status-panel"><span className="eyebrow">Learning portal · Firebase</span><h1>Finish server setup</h1><p>The Firebase web app is configured. Add the Firebase Admin service account to the server to enable secure sign-in sessions and learning progress.</p><Link className="button button-primary" href="/login">Go to log in</Link></div></section>;
+  }
+  const identity = await getFirebaseIdentity();
+  if (!identity) redirect("/login");
+  if (identity.role === "manager" && identity.approvalStatus === "approved") redirect("/portal/manager");
+  if (identity.role === "super_admin" && identity.approvalStatus === "approved") redirect("/portal/admin");
+  if (identity.role === "tutor" && identity.approvalStatus === "approved") redirect("/portal/teaching");
+  if (identity.role === "mentor" && identity.approvalStatus === "approved") redirect("/portal/mentoring");
+  const profile = await getFirebaseProfile(identity.uid);
+  const displayName = String(profile?.displayName ?? identity.displayName ?? identity.email?.split("@")[0] ?? "Learner");
+  const announcements = await getPublishedAnnouncements(5);
+  const role = identity.role;
+
+  if (role !== "student" && identity.approvalStatus !== "approved") {
+    return <section className="section"><div className="shell status-panel"><span className="eyebrow">{roleNames[role] ?? "Academy portal"}</span><h1>Your access is under review</h1><p>The academy team must approve this account before its staff portal becomes available.</p><LogoutButton /></div></section>;
+  }
+
+  let courses: Course[] = [];
+  let enrollmentCount = 0;
+  let paidCourses: { paymentId: string; courseTitle: string; amount: number; refundStatus: string | null }[] = [];
+  if (role === "student") {
+    const { db } = getFirebaseAdmin();
+    const rows = await db.collection("enrollments").where("studentUid", "==", identity.uid).get();
+    const activeRows = rows.docs.filter((row) => row.data().state === "active");
+    courses = (await Promise.all(activeRows.map(async (row) => {
+      const courseId = String(row.data().courseId ?? "");
+      const courseDoc = await db.collection("courses").doc(courseId).get();
+      return courseDoc.exists ? mapFirebaseCourse(courseDoc.id, courseDoc.data()!) : null;
+    }))).filter((course): course is Course => course !== null);
+    enrollmentCount = courses.length;
+    const paymentRows = await db.collection("payments").where("studentUid", "==", identity.uid).get();
+    paidCourses = (await Promise.all(paymentRows.docs.filter((row) => row.data().state === "paid").map(async (row) => {
+      const payment = row.data();
+      const [courseDoc, refundDoc] = await Promise.all([
+        db.collection("courses").doc(String(payment.courseId ?? "")).get(),
+        db.collection("refundRequests").doc(row.id).get(),
+      ]);
+      return {
+        paymentId: row.id, courseTitle: String(courseDoc.data()?.title ?? "Course"), amount: Number(payment.amountInr ?? 0),
+        refundStatus: refundDoc.exists ? String(refundDoc.data()?.status ?? "pending") : null,
+      };
+    })));
+  }
+
+  return (
+    <section className="portal-page section"><div className="shell">
+      <div className="portal-topline"><div className="portal-brandline"><span className="portal-avatar">{displayName.charAt(0).toUpperCase()}</span><div><span className="eyebrow">{roleNames[role] ?? "Academy portal"}</span><h1>As-salamu alaykum, {displayName.split(" ")[0]}.</h1></div></div><LogoutButton /></div>
+      {role === "student" ? <>
+        {params.enrolled && <p className="form-notice form-success" role="status">You’re enrolled. Your course is ready in your learning library.</p>}
+        <div className="portal-welcome"><div><span className="eyebrow">Your learning space</span><h2>Keep your learning moving.</h2><p>Return to a course or explore something new today.</p></div><Link className="button button-light" href="/courses">Explore courses <span aria-hidden="true">→</span></Link></div>
+        <div className="portal-stats"><article><span>Enrolled courses</span><strong>{enrollmentCount}</strong></article><article><span>Account email</span><strong className="portal-email">{identity.email}</strong></article><article><span>Learning status</span><strong>Ready when you are</strong></article></div>
+        <div className="section-heading portal-section-heading"><div><span className="eyebrow">Your library</span><h2>My classes</h2></div></div>
+        {courses.length ? <div className="course-grid">{courses.map((course) => <CourseCard course={course} key={course.id} />)}</div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">✳</div><div><h3>Your first course is waiting</h3><p>When you enroll in a class, it will be ready for you here.</p></div><Link className="button button-primary" href="/courses">Explore courses <span aria-hidden="true">→</span></Link></div>}
+        {params.refund === "requested" && <p className="form-notice form-success" role="status">Your refund request has been sent to the academy team.</p>}
+        <section className="portal-refunds"><div className="section-heading portal-section-heading"><div><span className="eyebrow">Payment support</span><h2>Refund requests</h2></div></div>{paidCourses.length ? <div className="portal-refund-list">{paidCourses.map((payment) => <article key={payment.paymentId}><div><strong>{payment.courseTitle}</strong><span>{formatPrice(payment.amount)}</span></div>{payment.refundStatus ? <p className="refund-request-status">Request status · {payment.refundStatus}</p> : <RequestRefundForm paymentId={payment.paymentId} />}</article>)}</div> : <p className="portal-subtle-copy">Paid course payments eligible for refund review will appear here.</p>}</section>
+      </> : <div className="portal-welcome portal-role-welcome"><div><span className="eyebrow">{roleNames[role] ?? "Academy portal"}</span><h2>Your academy workspace</h2><p>{role === "tutor" ? "Create course drafts, organize lessons, and submit your work for review." : role === "mentor" ? "Mentor assignments and session tools are being prepared for the academy." : "Manage academy access and course publishing."}</p></div>{role === "tutor" && <Link className="button button-light" href="/portal/teaching">Open tutor workspace <span aria-hidden="true">→</span></Link>}{role === "super_admin" && <Link className="button button-light" href="/portal/admin">Open administration <span aria-hidden="true">→</span></Link>}</div>}
+      {announcements.length > 0 && <section className="portal-announcements"><div className="section-heading portal-section-heading"><div><span className="eyebrow">Academy updates</span><h2>Announcements &amp; live classes</h2></div></div><div className="portal-announcement-grid">{announcements.map((item) => <article key={item.id}><span className="eyebrow">{item.kind === "live_class" ? "Live class" : "Announcement"}</span><h3>{item.title}</h3><p>{item.body}</p>{item.starts_at && <time dateTime={item.starts_at}>{new Date(item.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</time>}{item.meeting_url && <a href={item.meeting_url} target="_blank" rel="noreferrer" className="text-link">Open class link <span aria-hidden="true">↗</span></a>}</article>)}</div></section>}
+    </div></section>
+  );
+}

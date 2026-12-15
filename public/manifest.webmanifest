@@ -1,0 +1,13 @@
+{
+  "name": "Masjid Academy",
+  "short_name": "Masjid Academy",
+  "description": "Learn, teach, guide, and grow.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4faf6",
+  "theme_color": "#0b5135",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
