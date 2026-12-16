@@ -1043,3 +1043,52 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
   .request-refund-form .button { justify-self: start; }
 }
 
+/* Media lessons, live classes, study materials, and mentor controls */
+.manager-lesson-panel { padding: 16px 20px 20px; border-top: 1px solid var(--line); background: color-mix(in srgb, var(--green-wash) 35%, var(--paper)); }
+.manager-lesson-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.manager-lesson-header strong { color: var(--green-ink); font-size: 12px; }
+.manager-lesson-header span { color: var(--muted); font-size: 10px; }
+.manager-module-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+.manager-module-item { padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.manager-module-item > strong { display: block; margin-bottom: 8px; color: var(--green-ink); font-size: 12px; }
+.manager-module-item ul { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.manager-module-item li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 11px; }
+.manager-module-item li > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.manager-lesson-form { padding-top: 14px; border-top: 1px dashed var(--line); }
+.manager-subheading-tight { margin-top: 0; margin-bottom: 12px; }
+.manager-subheading-tight h3 { margin: 4px 0 0; color: var(--green-ink); font-family: var(--serif); font-size: 20px; }
+.button-xs { min-height: 29px; padding: 0 9px; font-size: 9px; }
+.media-links-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.media-chip { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border: 1px solid #c5decc; border-radius: 99px; color: var(--green-deep); background: var(--green-wash); font-size: 10px; font-weight: 700; }
+.media-chip:hover { background: #d6eedc; }
+.live-control-panel { margin-top: 26px; }
+.live-class-list { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.live-class-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; border: 1px solid #b8dec2; border-radius: 10px; background: linear-gradient(105deg, #f1faf3, var(--paper)); }
+.live-class-card-mentor { flex-direction: column; align-items: stretch; }
+.live-class-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.live-class-card h3 { margin: 8px 0 4px; color: var(--green-ink); font-family: var(--serif); font-size: 20px; }
+.live-class-card p { margin: 0; color: var(--muted); font-size: 11px; }
+.mentor-live-controls { padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 12px; }
+.mentor-launch-live { margin-top: 16px; }
+.state-live { color: #fff; background: #16834a; border-color: #16834a; }
+.portal-live-banner { margin-top: 24px; }
+.course-live-alert { margin-top: 18px; }
+.course-media-box { margin-top: 20px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+.video-frame { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 8px; background: #0c1912; }
+.video-frame-sm { margin-top: 10px; max-width: 640px; }
+.video-frame iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.video-player { width: 100%; max-width: 640px; margin-top: 10px; border-radius: 8px; background: #0c1912; }
+.lesson-media-list { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; padding: 0; list-style: none; }
+.lesson-media-list li { padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.lesson-row-head { display: flex; align-items: center; gap: 8px; }
+.lesson-row-summary { margin: 6px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.materials-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.material-card { display: flex; flex-direction: column; gap: 10px; padding: 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 8px 24px rgb(20 64 38 / 4%); }
+.material-card h2 { margin: 0; color: var(--green-ink); font-family: var(--serif); font-size: 22px; }
+.material-card p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+
+@media (max-width: 680px) {
+  .materials-grid { grid-template-columns: 1fr; }
+  .live-class-card { flex-direction: column; align-items: flex-start; }
+}
+

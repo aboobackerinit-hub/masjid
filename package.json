@@ -9,6 +9,7 @@
     "manager:provision": "node scripts/provision-role.mjs",
     "role:provision": "node scripts/provision-role.mjs",
     "firebase:seed": "node scripts/seed-categories.mjs",
+    "academy:setup": "node scripts/setup-academy.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

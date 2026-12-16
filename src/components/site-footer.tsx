@@ -7,7 +7,7 @@ export function SiteFooter() {
         <div className="footer-brand">
           <Link className="brand brand-light" href="/">
             <span className="brand-mark" aria-hidden="true"><span /></span>
-            <span className="brand-copy"><strong>Masjid Academy</strong><small>Learn · Teach · Guide · Grow</small></span>
+            <span className="brand-copy"><strong>Masjid Academy</strong><small>Teach · Touch · Transform</small></span>
           </Link>
           <p>A thoughtful place to learn, teach, and grow together.</p>
         </div>

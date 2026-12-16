@@ -22,15 +22,17 @@ export function RegisterForm() {
     const fullName = String(form.get("fullName") ?? "").trim();
     const email = String(form.get("email") ?? "").trim();
     const password = String(form.get("password") ?? "");
-    if (fullName.length < 2 || fullName.length > 100 || password.length < 10) {
-      setError("Enter your name and use a password with at least 10 characters.");
+    if (fullName.length < 2 || fullName.length > 100 || password.length < 6) {
+      setError("Enter your name and use a password with at least 6 characters.");
       setPending(false);
       return;
     }
 
+    let accountCreated = false;
     try {
       const { auth } = getFirebaseClient();
       const credential = await createUserWithEmailAndPassword(auth, email, password);
+      accountCreated = true;
       await updateProfile(credential.user, { displayName: fullName });
       await sendEmailVerification(credential.user, { url: window.location.origin + "/auth/callback?next=/portal" });
       const response = await fetch("/api/auth/session", {
@@ -39,16 +41,27 @@ export function RegisterForm() {
         body: JSON.stringify({ idToken: await credential.user.getIdToken(true), next: "/portal" }),
       });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Account setup could not finish.");
+      if (!response.ok) throw new Error(response.status === 503 ? "firebase-server-not-configured" : (result.error ?? "Account setup could not finish."));
       setMessage("Your student account is ready. Check your inbox to verify your email.");
       router.replace(result.destination);
       router.refresh();
     } catch (cause) {
       const code = cause && typeof cause === "object" && "code" in cause ? String(cause.code) : "";
-      setError(code.includes("email-already-in-use")
+      const message = cause instanceof Error ? cause.message : "";
+      setError(accountCreated
+        ? message === "firebase-server-not-configured"
+          ? "Your account was created, but secure sign-in is not ready yet. The academy administrator must finish Firebase server setup."
+          : message.includes("Verify the email address")
+            ? "Your account was created and a verification email was sent. Click the verification link in your inbox, then log in to open your staff workspace."
+            : "Your account was created, but sign-in could not finish. Try logging in again or contact the academy administrator."
+        : code.includes("email-already-in-use")
         ? "An account already uses this email. Log in or reset its password."
         : code.includes("weak-password")
-          ? "Choose a password with at least 10 characters."
+          ? "Choose a password with at least 6 characters."
+          : code.includes("unauthorized-domain")
+            ? "This website is not authorized in Firebase yet. Contact the academy administrator."
+            : code.includes("operation-not-allowed")
+              ? "Email and password sign-in is not enabled for this Firebase project. Contact the academy administrator."
           : "We couldn’t create the account. Check the details and try again.");
       setPending(false);
     }
@@ -57,7 +70,7 @@ export function RegisterForm() {
   return <form onSubmit={submit} className="auth-form">
     <label>Full name<input name="fullName" type="text" autoComplete="name" required minLength={2} maxLength={100} placeholder="Your name" /></label>
     <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" /></label>
-    <label>Password<input name="password" type="password" autoComplete="new-password" required minLength={10} aria-describedby="password-help" placeholder="At least 10 characters" /><small id="password-help">Use 10 or more characters.</small></label>
+    <label>Password<input name="password" type="password" autoComplete="new-password" required minLength={6} aria-describedby="password-help" placeholder="At least 6 characters" /><small id="password-help">Use 6 or more characters.</small></label>
     {error && <p className="form-notice form-error" role="alert">{error}</p>}
     {message && <p className="form-notice form-success" role="status">{message}</p>}
     <button className="button button-primary button-full" type="submit" disabled={pending}>{pending ? "Creating account…" : "Create student account"}<span aria-hidden="true">→</span></button>

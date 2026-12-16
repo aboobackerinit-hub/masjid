@@ -24,7 +24,7 @@ export default function AboutPage() {
         ))}
       </div>
       <div className="about-cta">
-        <div><span className="eyebrow">Learn · Teach · Guide · Grow</span><h2>Find your next step.</h2><p>Explore the course library and see what is available today.</p></div>
+        <div><span className="eyebrow">Teach · Touch · Transform</span><h2>Find your next step.</h2><p>Explore the course library and see what is available today.</p></div>
         <Link className="button button-primary" href="/courses">Explore courses <span aria-hidden="true">↗</span></Link>
       </div>
     </EditorialPage>

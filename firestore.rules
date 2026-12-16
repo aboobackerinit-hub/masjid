@@ -37,6 +37,16 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /studyMaterials/{materialId} {
+      allow get, list: if resource.data.isPublished == true;
+      allow write: if false;
+    }
+
+    match /liveClasses/{liveClassId} {
+      allow get, list: if signedIn();
+      allow write: if false;
+    }
+
     match /enrollments/{enrollmentId} {
       allow get, list: if signedIn() && resource.data.studentUid == request.auth.uid;
       allow write: if false;

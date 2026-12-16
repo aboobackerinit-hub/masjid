@@ -57,7 +57,7 @@ export default async function HomePage() {
         <div className="home-container home-nav-inner">
           <Link href="/" className="home-brand" aria-label="Masjid Academy home">
             <Image className="home-brand-image" src="/icons/icon.svg" alt="" width={54} height={54} priority />
-            <span className="home-brand-copy"><strong>MASJID</strong><span className="home-brand-academy">ACADEMY</span><small>Learn · Teach · Guide · Grow</small></span>
+            <span className="home-brand-copy"><strong>MASJID</strong><span className="home-brand-academy">ACADEMY</span><small>Teach · Touch · Transform</small></span>
           </Link>
           <nav className="home-desktop-nav" aria-label="Main navigation">
             <Link href="#home">Home</Link>
@@ -95,7 +95,7 @@ export default async function HomePage() {
               <Link href="/courses" className="home-button home-button-green">Explore Courses <Arrow /></Link>
               <Link href="/register" className="home-button home-button-white"><span className="play-mark" aria-hidden="true">▶</span> Start Learning</Link>
             </div>
-            <div className="home-hero-footnote"><span className="footnote-check">✓</span> Learn · Teach · Guide · Grow</div>
+            <div className="home-hero-footnote"><span className="footnote-check">✓</span> Teach · Touch · Transform</div>
           </div>
 
           <div className="home-collage" aria-label="Families and students learning together">

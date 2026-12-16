@@ -28,8 +28,8 @@ export function ResetPasswordForm({ code }: { code: string }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const password = String(form.get("password") ?? "");
-    if (password.length < 10) {
-      setError("Use at least 10 characters for your new password.");
+    if (password.length < 6) {
+      setError("Use at least 6 characters for your new password.");
       return;
     }
     if (password !== String(form.get("confirmation") ?? "")) {
@@ -49,8 +49,8 @@ export function ResetPasswordForm({ code }: { code: string }) {
   }
 
   return <form onSubmit={submit} className="auth-form">
-    <label>New password<input name="password" type="password" autoComplete="new-password" required minLength={10} disabled={!ready || pending} /></label>
-    <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" required minLength={10} disabled={!ready || pending} /></label>
+    <label>New password<input name="password" type="password" autoComplete="new-password" required minLength={6} disabled={!ready || pending} /></label>
+    <label>Confirm new password<input name="confirmation" type="password" autoComplete="new-password" required minLength={6} disabled={!ready || pending} /></label>
     {error && <p className="form-notice form-error" role="alert">{error}</p>}
     <button className="button button-primary button-full" type="submit" disabled={!ready || pending}>{pending ? "Updating…" : "Save new password"}<span aria-hidden="true">→</span></button>
   </form>;

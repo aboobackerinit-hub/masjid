@@ -80,3 +80,51 @@ export async function saveManagerPermissionsAction(formData: FormData) {
   revalidatePath("/portal/admin");
   redirect("/portal/admin?permissions=1");
 }
+
+export async function createAcademyUserAction(formData: FormData) {
+  const identity = await requireSuperAdmin();
+  const displayName = String(formData.get("displayName") ?? "").trim();
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const password = String(formData.get("password") ?? "");
+  const role = String(formData.get("role") ?? "student");
+  if (displayName.length < 2 || displayName.length > 100 || !email.includes("@") || password.length < 6 ||
+      !["student", "tutor", "mentor", "manager", "super_admin"].includes(role)) {
+    redirect("/portal/admin?error=create-user");
+  }
+
+  const { auth, db } = getFirebaseAdmin();
+  const permissions = role === "manager" ? managerPermissions : [];
+  try {
+    let userRecord;
+    try {
+      userRecord = await auth.getUserByEmail(email);
+      await auth.updateUser(userRecord.uid, { displayName, emailVerified: true });
+    } catch {
+      userRecord = await auth.createUser({ email, password, displayName, emailVerified: true });
+    }
+    await auth.setCustomUserClaims(userRecord.uid, {
+      ...(userRecord.customClaims ?? {}),
+      role,
+      approvalStatus: "approved",
+      permissions,
+    });
+    await db.collection("profiles").doc(userRecord.uid).set({
+      uid: userRecord.uid,
+      displayName,
+      email,
+      role,
+      approvalStatus: "approved",
+      permissions,
+      updatedAt: FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    await db.collection("auditLogs").add({
+      actorUid: identity.uid, action: "user.provisioned", targetId: userRecord.uid, role, createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch {
+    redirect("/portal/admin?error=create-user");
+  }
+  revalidatePath("/portal/admin");
+  revalidatePath("/portal/manager");
+  redirect("/portal/admin?created=1");
+}

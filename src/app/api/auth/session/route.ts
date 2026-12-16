@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
-import { FIREBASE_SESSION_COOKIE, getIdentityFromClaims, isAllowlistedManager, isAllowlistedSuperAdmin } from "@/lib/firebase/server-auth";
+import { FIREBASE_SESSION_COOKIE, getIdentityFromClaims, isAllowlistedManager, isAllowlistedMentor, isAllowlistedSuperAdmin, isAllowlistedTutor } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
 
@@ -49,6 +49,10 @@ export async function POST(request: NextRequest) {
       await profileRef.set({ role: "super_admin", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
     } else if (identity.role === "manager" && isAllowlistedManager(identity.email) && (profile.data()?.role !== "manager" || profile.data()?.approvalStatus !== "approved")) {
       await profileRef.set({ role: "manager", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
+    } else if (identity.role === "mentor" && isAllowlistedMentor(identity.email) && (profile.data()?.role !== "mentor" || profile.data()?.approvalStatus !== "approved")) {
+      await profileRef.set({ role: "mentor", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
+    } else if (identity.role === "tutor" && isAllowlistedTutor(identity.email) && (profile.data()?.role !== "tutor" || profile.data()?.approvalStatus !== "approved")) {
+      await profileRef.set({ role: "tutor", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
     }
 
     const expiresIn = 5 * 24 * 60 * 60 * 1000;

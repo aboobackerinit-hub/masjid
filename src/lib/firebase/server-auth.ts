@@ -18,12 +18,28 @@ function managerEmailAllowlist() {
   return new Set((process.env.FIREBASE_MANAGER_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
+function mentorEmailAllowlist() {
+  return new Set((process.env.FIREBASE_MENTOR_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+}
+
+function tutorEmailAllowlist() {
+  return new Set((process.env.FIREBASE_TUTOR_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+}
+
 function superAdminEmailAllowlist() {
   return new Set((process.env.FIREBASE_SUPER_ADMIN_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
 export function isAllowlistedManager(email: string | undefined | null) {
   return Boolean(email && managerEmailAllowlist().has(email.toLowerCase()));
+}
+
+export function isAllowlistedMentor(email: string | undefined | null) {
+  return Boolean(email && mentorEmailAllowlist().has(email.toLowerCase()));
+}
+
+export function isAllowlistedTutor(email: string | undefined | null) {
+  return Boolean(email && tutorEmailAllowlist().has(email.toLowerCase()));
 }
 
 export function isAllowlistedSuperAdmin(email: string | undefined | null) {
@@ -35,7 +51,9 @@ export function getIdentityFromClaims(claims: Record<string, unknown>): Firebase
   const claimedRole = typeof claims.role === "string" ? claims.role : "student";
   const allowlistedSuperAdmin = isAllowlistedSuperAdmin(email) && claims.email_verified === true;
   const allowlistedManager = !allowlistedSuperAdmin && claimedRole !== "super_admin" && isAllowlistedManager(email) && claims.email_verified === true;
-  const role = allowlistedSuperAdmin ? "super_admin" : allowlistedManager ? "manager" : claimedRole;
+  const allowlistedMentor = !allowlistedSuperAdmin && !allowlistedManager && !["super_admin", "manager"].includes(claimedRole) && isAllowlistedMentor(email) && claims.email_verified === true;
+  const allowlistedTutor = !allowlistedSuperAdmin && !allowlistedManager && !allowlistedMentor && !["super_admin", "manager", "mentor"].includes(claimedRole) && isAllowlistedTutor(email) && claims.email_verified === true;
+  const role = allowlistedSuperAdmin ? "super_admin" : allowlistedManager ? "manager" : allowlistedMentor ? "mentor" : allowlistedTutor ? "tutor" : claimedRole;
   const validRoles = ["student", "tutor", "mentor", "manager", "super_admin"];
   const claimedStatus = typeof claims.approvalStatus === "string" ? claims.approvalStatus : "approved";
   const validStatuses = ["approved", "pending", "rejected", "suspended"];
@@ -45,7 +63,7 @@ export function getIdentityFromClaims(claims: Record<string, unknown>): Firebase
     email,
     displayName: typeof claims.name === "string" ? claims.name : email?.split("@")[0] ?? "Learner",
     role: validRoles.includes(role) ? role as FirebaseIdentity["role"] : "unknown",
-    approvalStatus: allowlistedSuperAdmin || allowlistedManager ? "approved" : validStatuses.includes(claimedStatus) ? claimedStatus as FirebaseIdentity["approvalStatus"] : "pending",
+    approvalStatus: allowlistedSuperAdmin || allowlistedManager || allowlistedMentor || allowlistedTutor ? "approved" : validStatuses.includes(claimedStatus) ? claimedStatus as FirebaseIdentity["approvalStatus"] : "pending",
     permissions: Array.isArray(rawPermissions) ? rawPermissions.filter((item): item is string => typeof item === "string") : [],
   };
 }
@@ -62,6 +80,8 @@ export async function getFirebaseIdentity(): Promise<FirebaseIdentity | null> {
     if (identity.role !== "student" && claims.email_verified !== true) return null;
     if (identity.role === "super_admin" && isAllowlistedSuperAdmin(identity.email)) return identity;
     if (identity.role === "manager" && isAllowlistedManager(identity.email)) return identity;
+    if (identity.role === "mentor" && isAllowlistedMentor(identity.email)) return identity;
+    if (identity.role === "tutor" && isAllowlistedTutor(identity.email)) return identity;
     const profile = await getFirebaseProfile(identity.uid);
     if (profile && profile.role === identity.role && ["tutor", "mentor", "manager", "super_admin"].includes(identity.role)) {
       const status = String(profile.approvalStatus ?? identity.approvalStatus);

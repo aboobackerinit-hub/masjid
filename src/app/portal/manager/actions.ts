@@ -31,8 +31,11 @@ function makeSlug(value: string) {
 function revalidateLearningPages() {
   revalidatePath("/");
   revalidatePath("/courses");
+  revalidatePath("/study-materials");
   revalidatePath("/portal");
   revalidatePath("/portal/manager");
+  revalidatePath("/portal/teaching");
+  revalidatePath("/portal/mentoring");
 }
 
 export async function saveManagerCourseAction(formData: FormData) {
@@ -44,11 +47,33 @@ export async function saveManagerCourseAction(formData: FormData) {
     const subtitle = bounded(formData, "subtitle", 160);
     const summary = bounded(formData, "summary", 280);
     const description = bounded(formData, "description", 8000);
-    const instructorName = bounded(formData, "instructorName", 100) || identity.displayName;
+    let instructorName = bounded(formData, "instructorName", 100);
+    const tutorUidRaw = String(formData.get("tutorUid") ?? "").trim();
+    const mentorUidRaw = String(formData.get("mentorUid") ?? "").trim();
+    let tutorUid = identity.uid;
+    if (tutorUidRaw) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(tutorUidRaw)) throw new Error("invalid");
+      const tutorDoc = await db.collection("profiles").doc(tutorUidRaw).get();
+      if (!tutorDoc.exists || !["tutor", "manager", "super_admin"].includes(String(tutorDoc.data()?.role))) throw new Error("invalid");
+      tutorUid = tutorUidRaw;
+      if (!instructorName) instructorName = String(tutorDoc.data()?.displayName ?? "");
+    }
+    if (!instructorName) instructorName = identity.displayName;
+    let mentorUid: string | null = null;
+    if (mentorUidRaw) {
+      if (!/^[A-Za-z0-9_-]{1,128}$/.test(mentorUidRaw)) throw new Error("invalid");
+      const mentorDoc = await db.collection("profiles").doc(mentorUidRaw).get();
+      if (!mentorDoc.exists || mentorDoc.data()?.role !== "mentor") throw new Error("invalid");
+      mentorUid = mentorUidRaw;
+    }
     const scheduleAccess = bounded(formData, "scheduleAccess", 180);
     const couponBadge = bounded(formData, "couponBadge", 60);
     const thumbnail = bounded(formData, "thumbnailUrl", 1000);
     if (thumbnail && !/^https:\/\//i.test(thumbnail)) throw new Error("invalid");
+    const introVideoUrl = bounded(formData, "introVideoUrl", 1000);
+    if (introVideoUrl && !/^https:\/\//i.test(introVideoUrl)) throw new Error("invalid");
+    const syllabusPdfUrl = bounded(formData, "syllabusPdfUrl", 1000);
+    if (syllabusPdfUrl && !/^https:\/\//i.test(syllabusPdfUrl)) throw new Error("invalid");
     const pricingType = String(formData.get("pricingType") ?? "free");
     const rawPrice = String(formData.get("priceInr") ?? "0");
     const priceInr = Number(rawPrice);
@@ -69,6 +94,9 @@ export async function saveManagerCourseAction(formData: FormData) {
     const isPublished = formData.get("isPublished") === "on";
     const payload = {
       title, subtitle, summary, description, instructorName, scheduleAccess,
+      tutorUid, mentorUid,
+      introVideoUrl: introVideoUrl || null,
+      syllabusPdfUrl: syllabusPdfUrl || null,
       couponBadge: couponBadge || null, thumbnailUrl: thumbnail || null, categoryId, categoryName,
       level, language, priceInr, accessDurationDays,
       showOnHomepage: formData.get("showOnHomepage") === "on",
@@ -80,7 +108,7 @@ export async function saveManagerCourseAction(formData: FormData) {
       await db.collection("courses").doc(courseId).update(payload);
     } else {
       const ref = db.collection("courses").doc();
-      await ref.create({ ...payload, slug: makeSlug(title), tutorUid: identity.uid, createdAt: FieldValue.serverTimestamp() });
+      await ref.create({ ...payload, slug: makeSlug(title), createdAt: FieldValue.serverTimestamp() });
     }
     revalidateLearningPages();
   } catch {
@@ -255,4 +283,213 @@ export async function setAnnouncementPublishedAction(formData: FormData) {
   }
   revalidateLearningPages();
   redirect("/portal/manager?tab=announcements&saved=announcement");
+}
+
+export async function addManagerLessonAction(formData: FormData) {
+  try {
+    await requireWorkspaceAccess("courses.manage");
+    const courseId = String(formData.get("courseId") ?? "").trim();
+    const moduleId = String(formData.get("moduleId") ?? "").trim();
+    const moduleTitle = bounded(formData, "moduleTitle", 120);
+    const lessonTitle = bounded(formData, "lessonTitle", 150, true);
+    const lessonSummary = bounded(formData, "lessonSummary", 2000);
+    const videoUrl = bounded(formData, "videoUrl", 1000);
+    const pdfUrl = bounded(formData, "pdfUrl", 1000);
+    const isPreview = formData.get("isPreview") === "on";
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(courseId) || lessonTitle.length < 2) throw new Error("invalid");
+    if (!moduleId && moduleTitle.length < 2) throw new Error("invalid");
+    if (videoUrl && !/^https:\/\//i.test(videoUrl)) throw new Error("invalid");
+    if (pdfUrl && !/^https:\/\//i.test(pdfUrl)) throw new Error("invalid");
+
+    const { db } = getFirebaseAdmin();
+    const courseRef = db.collection("courses").doc(courseId);
+    const courseSnap = await courseRef.get();
+    if (!courseSnap.exists) throw new Error("missing");
+
+    let moduleRef;
+    if (moduleId) {
+      moduleRef = courseRef.collection("modules").doc(moduleId);
+      if (!(await moduleRef.get()).exists) throw new Error("missing-module");
+    } else {
+      const existing = await courseRef.collection("modules").get();
+      moduleRef = courseRef.collection("modules").doc();
+      await moduleRef.create({ title: moduleTitle, description: "", sortOrder: existing.size, createdAt: FieldValue.serverTimestamp() });
+    }
+    const lessons = await moduleRef.collection("lessons").get();
+    await moduleRef.collection("lessons").add({
+      title: lessonTitle,
+      summary: lessonSummary,
+      videoUrl: videoUrl || null,
+      pdfUrl: pdfUrl || null,
+      isPreview,
+      sortOrder: lessons.size,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=courses&error=lesson");
+  }
+  redirect("/portal/manager?tab=courses&saved=lesson");
+}
+
+export async function deleteManagerLessonAction(formData: FormData) {
+  try {
+    await requireWorkspaceAccess("courses.manage");
+    const courseId = String(formData.get("courseId") ?? "").trim();
+    const moduleId = String(formData.get("moduleId") ?? "").trim();
+    const lessonId = String(formData.get("lessonId") ?? "").trim();
+    if (![courseId, moduleId, lessonId].every((v) => /^[A-Za-z0-9_-]{1,128}$/.test(v))) throw new Error("invalid");
+    const { db } = getFirebaseAdmin();
+    await db.collection("courses").doc(courseId).collection("modules").doc(moduleId).collection("lessons").doc(lessonId).delete();
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=courses&error=lesson");
+  }
+  redirect("/portal/manager?tab=courses&saved=lesson");
+}
+
+export async function saveStudyMaterialAction(formData: FormData) {
+  try {
+    const identity = await requireWorkspaceAccess("courses.manage");
+    const title = bounded(formData, "title", 140, true);
+    const description = bounded(formData, "description", 2000);
+    const kind = String(formData.get("kind") ?? "pdf");
+    if (!["pdf", "video", "notes"].includes(kind)) throw new Error("invalid");
+    const pdfUrl = bounded(formData, "pdfUrl", 1000);
+    const videoUrl = bounded(formData, "videoUrl", 1000);
+    if (pdfUrl && !/^https:\/\//i.test(pdfUrl)) throw new Error("invalid");
+    if (videoUrl && !/^https:\/\//i.test(videoUrl)) throw new Error("invalid");
+    if (!pdfUrl && !videoUrl) throw new Error("invalid");
+
+    const { db } = getFirebaseAdmin();
+    const categoryId = String(formData.get("categoryId") ?? "").trim() || null;
+    let categoryName = "";
+    if (categoryId) {
+      const cat = await db.collection("categories").doc(categoryId).get();
+      if (cat.exists) categoryName = String(cat.data()?.name ?? "");
+    }
+    const courseId = String(formData.get("courseId") ?? "").trim() || null;
+    let courseTitle = "";
+    if (courseId) {
+      const course = await db.collection("courses").doc(courseId).get();
+      if (course.exists) courseTitle = String(course.data()?.title ?? "");
+    }
+
+    await db.collection("studyMaterials").add({
+      title,
+      description,
+      kind,
+      categoryId,
+      categoryName,
+      courseId,
+      courseTitle,
+      pdfUrl: pdfUrl || null,
+      videoUrl: videoUrl || null,
+      isPublished: formData.get("isPublished") === "on",
+      createdBy: identity.uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=materials&error=material");
+  }
+  redirect("/portal/manager?tab=materials&saved=material");
+}
+
+export async function setStudyMaterialPublishedAction(formData: FormData) {
+  try {
+    await requireWorkspaceAccess("courses.manage");
+    const materialId = String(formData.get("materialId") ?? "").trim();
+    const isPublished = formData.get("isPublished") === "true";
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(materialId)) throw new Error("invalid");
+    const { db } = getFirebaseAdmin();
+    await db.collection("studyMaterials").doc(materialId).update({ isPublished, updatedAt: FieldValue.serverTimestamp() });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=materials&error=material");
+  }
+  redirect("/portal/manager?tab=materials&saved=material");
+}
+
+export async function deleteStudyMaterialAction(formData: FormData) {
+  try {
+    await requireWorkspaceAccess("courses.manage");
+    const materialId = String(formData.get("materialId") ?? "").trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(materialId)) throw new Error("invalid");
+    const { db } = getFirebaseAdmin();
+    await db.collection("studyMaterials").doc(materialId).delete();
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=materials&error=material");
+  }
+  redirect("/portal/manager?tab=materials&saved=material");
+}
+
+export async function enrollStudentAction(formData: FormData) {
+  try {
+    const identity = await requireWorkspaceAccess("enrollments.manage");
+    const studentUid = String(formData.get("studentUid") ?? "").trim();
+    const courseId = String(formData.get("courseId") ?? "").trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(studentUid) || !/^[A-Za-z0-9_-]{1,128}$/.test(courseId)) throw new Error("invalid");
+    const { db } = getFirebaseAdmin();
+    const [student, course] = await Promise.all([
+      db.collection("profiles").doc(studentUid).get(),
+      db.collection("courses").doc(courseId).get(),
+    ]);
+    if (!student.exists || student.data()?.role !== "student" || !course.exists) throw new Error("invalid");
+    const days = Number(course.data()?.accessDurationDays ?? 0);
+    const expiresAt = days > 0 ? Timestamp.fromDate(new Date(Date.now() + days * 86400000)) : null;
+    await db.collection("enrollments").doc(studentUid + "_" + courseId).set({
+      studentUid,
+      courseId,
+      state: "active",
+      progressPercent: 0,
+      enrolledBy: identity.uid,
+      enrolledAt: FieldValue.serverTimestamp(),
+      expiresAt,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    await db.collection("auditLogs").add({
+      actorUid: identity.uid, action: "enrollment.assigned", targetId: studentUid + "_" + courseId, createdAt: FieldValue.serverTimestamp(),
+    });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=enrollments&error=enrollment");
+  }
+  redirect("/portal/manager?tab=enrollments&saved=enrollment");
+}
+
+export async function assignTutorMentorAction(formData: FormData) {
+  const tutorUid = String(formData.get("tutorUid") ?? "").trim();
+  const mentorUid = String(formData.get("mentorUid") ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(tutorUid) || (mentorUid && !/^[A-Za-z0-9_-]{1,128}$/.test(mentorUid))) {
+    redirect("/portal/manager?tab=enrollments&error=mentor");
+  }
+  const identity = await requireWorkspaceAccess("enrollments.manage");
+  const { db } = getFirebaseAdmin();
+  const tutorRef = db.collection("profiles").doc(tutorUid);
+  try {
+    await db.runTransaction(async (transaction) => {
+      const tutor = await transaction.get(tutorRef);
+      if (!tutor.exists || tutor.data()?.role !== "tutor") throw new Error("not a tutor");
+      if (mentorUid) {
+        const mentor = await transaction.get(db.collection("profiles").doc(mentorUid));
+        if (!mentor.exists || mentor.data()?.role !== "mentor" || mentor.data()?.approvalStatus !== "approved") throw new Error("mentor is not approved");
+      }
+      transaction.update(tutorRef, {
+        mentorUid: mentorUid || null,
+        mentorAssignedAt: mentorUid ? FieldValue.serverTimestamp() : null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(db.collection("auditLogs").doc(), {
+        actorUid: identity.uid, action: "tutor_mentor.assignment_changed", targetId: tutorUid,
+        mentorUid: mentorUid || null, createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=enrollments&error=mentor");
+  }
+  redirect("/portal/manager?tab=enrollments&saved=mentor");
 }

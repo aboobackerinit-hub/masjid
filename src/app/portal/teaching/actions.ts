@@ -10,8 +10,8 @@ import type { AuthState } from "@/lib/auth-state";
 
 async function requireApprovedTutor() {
   const identity = await getFirebaseIdentity();
-  if (!identity) redirect("/login");
-  if (identity.role !== "tutor" || identity.approvalStatus !== "approved") redirect("/portal");
+  if (!identity) redirect("/login?role=tutor&next=%2Fportal%2Fteaching");
+  if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   return identity;
 }
 
@@ -66,14 +66,17 @@ export async function addLessonAction(formData: FormData) {
   const moduleTitle = String(formData.get("moduleTitle") ?? "").trim();
   const lessonTitle = String(formData.get("lessonTitle") ?? "").trim();
   const lessonSummary = String(formData.get("lessonSummary") ?? "").trim();
+  const videoUrl = String(formData.get("videoUrl") ?? "").trim();
+  const pdfUrl = String(formData.get("pdfUrl") ?? "").trim();
   const preview = formData.get("isPreview") === "on";
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(courseId) || lessonTitle.length < 2 || lessonTitle.length > 150 || lessonSummary.length > 2000) redirect("/portal/teaching?error=lesson-details");
+  if ((videoUrl && !/^https:\/\//i.test(videoUrl)) || (pdfUrl && !/^https:\/\//i.test(pdfUrl))) redirect("/portal/teaching?error=lesson-details");
   if (!moduleId && moduleTitle.length < 2) redirect("/portal/teaching?error=module-title");
   const identity = await requireApprovedTutor();
   const { db } = getFirebaseAdmin();
   const courseRef = db.collection("courses").doc(courseId);
   const course = await courseRef.get();
-  if (!course.exists || course.data()?.tutorUid !== identity.uid || !["draft", "rejected"].includes(String(course.data()?.state))) redirect("/portal/teaching?error=course");
+  if (!course.exists || (identity.role !== "super_admin" && course.data()?.tutorUid !== identity.uid) || (identity.role !== "super_admin" && !["draft", "rejected"].includes(String(course.data()?.state)))) redirect("/portal/teaching?error=course");
 
   let moduleRef;
   if (moduleId) {
@@ -86,8 +89,8 @@ export async function addLessonAction(formData: FormData) {
   }
   const lessons = await moduleRef.collection("lessons").get();
   await moduleRef.collection("lessons").add({
-    title: lessonTitle, summary: lessonSummary, isPreview: preview, sortOrder: lessons.size,
-    createdAt: FieldValue.serverTimestamp(),
+    title: lessonTitle, summary: lessonSummary, videoUrl: videoUrl || null, pdfUrl: pdfUrl || null,
+    isPreview: preview, sortOrder: lessons.size, createdAt: FieldValue.serverTimestamp(),
   });
   revalidatePath("/portal/teaching");
   redirect("/portal/teaching?lesson=added");
@@ -110,4 +113,81 @@ export async function submitCourseAction(formData: FormData) {
   revalidatePath("/portal/teaching");
   revalidatePath("/portal/review-courses");
   redirect("/portal/teaching?submitted=1");
+}
+
+export async function startLiveClassAction(formData: FormData) {
+  const identity = await requireApprovedTutor();
+  const courseId = String(formData.get("courseId") ?? "").trim();
+  const customTitle = String(formData.get("title") ?? "").trim().slice(0, 140);
+  const customUrl = String(formData.get("meetingUrl") ?? "").trim();
+  if (customUrl && !/^https:\/\//i.test(customUrl)) redirect("/portal/teaching?error=live-url");
+  if (courseId && !/^[A-Za-z0-9_-]{1,128}$/.test(courseId)) redirect("/portal/teaching?error=live");
+
+  const { db } = getFirebaseAdmin();
+  let courseTitle = "Live Class Session";
+  let tutorUid = identity.uid;
+  let tutorName = identity.displayName;
+  let mentorUid: string | null = null;
+  let roomBase = "session";
+
+  if (courseId) {
+    const courseDoc = await db.collection("courses").doc(courseId).get();
+    if (!courseDoc.exists) redirect("/portal/teaching?error=live");
+    const data = courseDoc.data() ?? {};
+    if (identity.role !== "super_admin" && data.tutorUid !== identity.uid) redirect("/portal/teaching?error=live");
+    courseTitle = String(data.title ?? courseTitle);
+    tutorUid = String(data.tutorUid ?? identity.uid);
+    tutorName = String(data.instructorName || identity.displayName);
+    mentorUid = data.mentorUid ? String(data.mentorUid) : null;
+    roomBase = slugify(courseTitle) || courseId.slice(0, 12);
+  }
+
+  if (!mentorUid) {
+    const tutorProfile = await db.collection("profiles").doc(tutorUid).get();
+    if (tutorProfile.exists && tutorProfile.data()?.mentorUid) {
+      mentorUid = String(tutorProfile.data()?.mentorUid);
+    }
+  }
+
+  const meetingUrl = customUrl || `https://meet.jit.si/masjid-academy-${roomBase}-${randomUUID().slice(0, 8)}`;
+  const title = customTitle || `${courseTitle} — Live Class`;
+
+  await db.collection("liveClasses").add({
+    courseId: courseId || null,
+    courseTitle,
+    tutorUid,
+    tutorName,
+    mentorUid,
+    title,
+    meetingUrl,
+    status: "live",
+    mentorNote: null,
+    startedByUid: identity.uid,
+    startedAt: FieldValue.serverTimestamp(),
+    endedAt: null,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  revalidatePath("/portal/teaching");
+  revalidatePath("/portal/mentoring");
+  revalidatePath("/portal");
+  revalidatePath("/courses");
+  redirect("/portal/teaching?live=started");
+}
+
+export async function endLiveClassAction(formData: FormData) {
+  const identity = await requireApprovedTutor();
+  const liveClassId = String(formData.get("liveClassId") ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(liveClassId)) redirect("/portal/teaching?error=live");
+  const { db } = getFirebaseAdmin();
+  const ref = db.collection("liveClasses").doc(liveClassId);
+  const doc = await ref.get();
+  if (!doc.exists) redirect("/portal/teaching?error=live");
+  const data = doc.data() ?? {};
+  if (identity.role !== "super_admin" && data.tutorUid !== identity.uid) redirect("/portal/teaching?error=live");
+  await ref.update({ status: "ended", endedAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
+  revalidatePath("/portal/teaching");
+  revalidatePath("/portal/mentoring");
+  revalidatePath("/portal");
+  redirect("/portal/teaching?live=ended");
 }
