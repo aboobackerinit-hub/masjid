@@ -653,6 +653,18 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 @media (prefers-color-scheme: dark) {
   .button-primary { color: #0b2918; background: #88d49b; }
   .button-primary:hover { color: #0b2918; background: #9be0aa; }
+  .button-outline { color: #d9f1df; background: #16261c; border-color: #4b6e56; }
+  .button-outline:hover { color: #fff; background: #213829; border-color: #6ea37e; }
+  .button-light { color: #0b2918; background: #e8f5ec; }
+  .button-light:hover { background: #fff; }
+  .media-chip { color: #ccebd4; background: #1d3626; border-color: #3f634b; }
+  .media-chip:hover { background: #274833; }
+  .live-class-card { border-color: #386346; background: linear-gradient(105deg, #172b1e, #121f17); }
+  .live-class-card h3 { color: #e8f5ec; }
+  .live-class-card p { color: #b5c7ba; }
+  .material-card, .course-media-box, .lesson-media-list li { border-color: #33473a; background: #17241b; }
+  .manager-lesson-panel { background: #131f17; border-color: #31453a; }
+  .manager-module-item { background: #17241b; border-color: #33473a; }
   .tutor-course-card, .review-card, .manager-permission-card, .admin-user-list, .admin-stat-grid article, .admin-control-grid > a, .course-creation-panel { border-color: #33473a; background: #17241b; }
   .tutor-course-head h2, .review-card-top h2, .tutor-module > strong, .admin-user-identity strong, .admin-section-head h2, .manager-permission-card h3 { color: #e1f1e4; }
   .tutor-course-head p, .review-card-top p, .tutor-course-metrics span, .review-description, .tutor-module ul, .queue-count, .admin-section-head > p, .admin-user-identity small, .manager-permission-card p, .permission-grid label { color: #aab9ae; }
