@@ -22,7 +22,7 @@ const reasons = [
 ];
 
 const learningImages = {
-  family: "https://images.pexels.com/photos/36487953/pexels-photo-36487953/free-photo-of-mother-teaching-child-quran-in-traditional-home.jpeg?auto=compress&cs=tinysrgb&w=1100",
+  family: "/images/hero-niqab.jpg",
   reader: "https://images.pexels.com/photos/39701502/pexels-photo-39701502/free-photo-of-child-reading-quran-in-a-mosque-environment.jpeg?auto=compress&cs=tinysrgb&w=850",
   group: "https://images.pexels.com/photos/36894640/pexels-photo-36894640/free-photo-of-children-studying-by-lantern-light-indoors.jpeg?auto=compress&cs=tinysrgb&w=900",
 };
@@ -101,7 +101,7 @@ export default async function HomePage() {
           <div className="home-collage" aria-label="Families and students learning together">
             <div className="collage-halo" aria-hidden="true" />
             <figure className="collage-photo collage-photo-main">
-              <Image src={learningImages.family} alt="A mother and daughter studying the Qur’an together at home" fill priority unoptimized sizes="(max-width: 700px) 76vw, 32vw" />
+              <Image src={learningImages.family} alt="A young girl wearing a modest hijab and niqab reading the Qur’an" fill priority unoptimized sizes="(max-width: 700px) 76vw, 32vw" />
               <figcaption>Learning begins together</figcaption>
             </figure>
             <figure className="collage-photo collage-photo-left">
