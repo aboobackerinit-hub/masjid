@@ -133,9 +133,11 @@ export async function editAcademyUserAction(formData: FormData) {
   const identity = await requireSuperAdmin();
   const targetUid = String(formData.get("targetUser") ?? "").trim();
   const displayName = String(formData.get("displayName") ?? "").trim();
+  const newPassword = String(formData.get("newPassword") ?? "");
   const role = String(formData.get("role") ?? "");
   const approvalStatus = String(formData.get("status") ?? "");
   if (!targetUid || displayName.length < 2 || displayName.length > 100 ||
+      (newPassword && newPassword.length < 6) ||
       !["student", "tutor", "mentor", "manager", "super_admin"].includes(role) ||
       !["approved", "pending", "rejected", "suspended"].includes(approvalStatus)) {
     redirect("/portal/admin?error=access");
@@ -154,7 +156,11 @@ export async function editAcademyUserAction(formData: FormData) {
   }
 
   const user = await auth.getUser(targetUid);
-  await auth.updateUser(targetUid, { displayName, disabled: approvalStatus === "suspended" });
+  await auth.updateUser(targetUid, {
+    displayName,
+    disabled: approvalStatus === "suspended",
+    ...(newPassword ? { password: newPassword } : {}),
+  });
   const claims: Record<string, unknown> = { ...(user.customClaims ?? {}), role, approvalStatus };
   if (role !== "manager") delete claims.permissions;
   const permissions = role === "manager" ? (Array.isArray(user.customClaims?.permissions) && user.customClaims.permissions.length ? user.customClaims.permissions : managerPermissions) : [];
