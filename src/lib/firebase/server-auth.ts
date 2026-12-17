@@ -15,19 +15,19 @@ export type FirebaseIdentity = {
 };
 
 function managerEmailAllowlist() {
-  return new Set((process.env.FIREBASE_MANAGER_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+  return new Set((process.env.FIREBASE_MANAGER_EMAILS ?? "vaswidheeqpalakkad@gmail.com").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
 function mentorEmailAllowlist() {
-  return new Set((process.env.FIREBASE_MENTOR_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+  return new Set((process.env.FIREBASE_MENTOR_EMAILS ?? "masjidinacademy@gmail.com").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
 function tutorEmailAllowlist() {
-  return new Set((process.env.FIREBASE_TUTOR_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+  return new Set((process.env.FIREBASE_TUTOR_EMAILS ?? "aboobackersidhiq1212@gmail.com").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
 function superAdminEmailAllowlist() {
-  return new Set((process.env.FIREBASE_SUPER_ADMIN_EMAILS ?? "").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
+  return new Set((process.env.FIREBASE_SUPER_ADMIN_EMAILS ?? "aboobacker.init@gmail.com").split(",").map((value) => value.trim().toLowerCase()).filter(Boolean));
 }
 
 export function isAllowlistedManager(email: string | undefined | null) {
