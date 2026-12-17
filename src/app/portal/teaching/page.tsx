@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/logout-button";
-import { endLiveClassAction, startLiveClassAction } from "@/app/portal/teaching/actions";
+import { endLiveClassAction, saveTutorBankDetailsAction, startLiveClassAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
 import { formatPrice } from "@/lib/courses";
@@ -38,7 +38,7 @@ function formatTimestamp(value: unknown) {
     : "Just now";
 }
 
-export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ error?: string; submitted?: string; lesson?: string; live?: string }> }) {
+export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ error?: string; submitted?: string; lesson?: string; live?: string; saved?: string }> }) {
   if (!isFirebaseAdminConfigured()) redirect("/portal");
   const params = await searchParams;
   const identity = await getFirebaseIdentity();
@@ -46,11 +46,30 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
-  const [courseRows, liveRows, allEnrollments] = await Promise.all([
+  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap] = await Promise.all([
     isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
     isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
     db.collection("enrollments").limit(500).get(),
+    db.collection("profiles").doc(identity.uid).get(),
+    isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
   ]);
+  const tutorProfile = tutorProfileDoc.data() ?? {};
+  const bankDetails = (tutorProfile.bankDetails ?? {}) as { accountHolder?: string; accountNumber?: string; bankName?: string; ifscCode?: string };
+  const bankLocked = Boolean(tutorProfile.bankDetailsSubmitted) && !isSuperAdmin;
+  const remunerations = remunerationSnap.docs.map((doc, idx) => {
+    const d = doc.data();
+    return {
+      id: doc.id,
+      sl: idx + 1,
+      courseTitle: String(d.courseTitle ?? "Course"),
+      studentName: String(d.studentName ?? "Student"),
+      dateLabel: formatTimestamp(d.date ?? d.createdAt),
+      amountInr: Number(d.amountInr ?? 0),
+      status: String(d.status ?? "pending"),
+    };
+  });
+  const totalReceived = remunerations.filter((r) => r.status === "received").reduce((sum, r) => sum + r.amountInr, 0);
+  const totalPending = remunerations.filter((r) => r.status !== "received").reduce((sum, r) => sum + r.amountInr, 0);
 
   const courses = await Promise.all(courseRows.docs.map(async (courseDoc) => {
     const row = courseDoc.data();
@@ -225,18 +244,67 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
         </section>
 
         <section className="tutor-dash-section" id="taqreer">
-          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Reports</span><h2>Taqreer</h2></div></div>
-          <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">▤</div><div><h3>Class reports</h3><p>{liveClasses.filter((c) => c.status === "ended").length} completed live classes recorded.</p></div></div>
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Weekly Assessment</span><h2>Taqreer</h2></div></div>
+          <div className="tutor-info-banner">Reports can be submitted on Sundays (or anytime for weekly review).</div>
+          {params.saved === "taqreer" && <p className="form-notice form-success" role="status">Taqreer report submitted.</p>}
+          {params.error === "taqreer" && <p className="form-notice form-error" role="alert">Enter portions covered before submitting.</p>}
+          {assignedStudents.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Course</th><th>Attendance</th><th>Portions Covered</th><th>Remarks</th><th>Action</th></tr></thead><tbody>
+            {assignedStudents.map((item) => <tr key={"tq-" + item.enrollmentId}>
+              <td><strong>{item.studentName}</strong></td>
+              <td>{item.courseTitle}</td>
+              <td colSpan={4}>
+                <form action={submitTaqreerReportAction} className="taqreer-inline-form">
+                  <input type="hidden" name="studentUid" value={item.studentUid} />
+                  <input type="hidden" name="studentName" value={item.studentName} />
+                  <input type="hidden" name="courseId" value={item.courseId} />
+                  <input type="hidden" name="courseTitle" value={item.courseTitle} />
+                  <select name="attendance" defaultValue="Present" aria-label="Attendance"><option value="Present">Present</option><option value="Absent">Absent</option><option value="Late">Late</option></select>
+                  <input name="portionsCovered" required minLength={2} maxLength={300} placeholder="Portions covered" />
+                  <input name="remarks" maxLength={500} placeholder="Remarks" />
+                  <button className="button button-primary button-xs" type="submit">Submit</button>
+                </form>
+              </td>
+            </tr>)}
+          </tbody></table></div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">▤</div><div><h3>No assigned students yet</h3><p>Students enrolled in your courses will appear here for weekly Taqreer.</p></div></div>}
         </section>
 
         <section className="tutor-dash-section" id="mukafaah">
-          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Remuneration</span><h2>Mukafa&apos;ah</h2></div></div>
-          <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◈</div><div><h3>Tutor remuneration</h3><p>Your monthly teaching summary will appear here.</p></div></div>
+          <div className="section-heading portal-section-heading">
+            <div><span className="eyebrow">Remuneration</span><h2>Mukafa&apos;ah</h2></div>
+            <div className="mukafaah-totals"><span>Total Received: <strong>₹{totalReceived}/-</strong></span><span>Total Pending: <strong>₹{totalPending}/-</strong></span></div>
+          </div>
+          {remunerations.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Sl No</th><th>Course</th><th>Student</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+            {remunerations.map((row) => <tr key={row.id}><td>{row.sl}</td><td>{row.courseTitle}</td><td>{row.studentName}</td><td>{row.dateLabel}</td><td>₹{row.amountInr}</td><td><span className={"state-pill " + (row.status === "received" ? "state-active" : "state-pending")}>{row.status === "received" ? "Received" : "Pending"}</span></td></tr>)}
+          </tbody></table></div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◈</div><div><h3>No remuneration entries yet</h3><p>Your completed class payouts and pending remuneration will appear here.</p></div></div>}
         </section>
 
         <section className="tutor-dash-section" id="profile">
-          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Account</span><h2>Profile</h2></div></div>
-          <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◎</div><div><h3>{identity.displayName}</h3><p>{identity.email} · Approved Tutor</p></div></div>
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Account</span><h2>My Profile</h2></div></div>
+          {params.saved === "bank" && <p className="form-notice form-success" role="status">Bank details saved.</p>}
+          {params.error === "bank" && <p className="form-notice form-error" role="alert">Check all bank detail fields and try again.</p>}
+          <div className="tutor-profile-grid">
+            <article className="tutor-profile-card">
+              <span className="tutor-profile-avatar">{identity.displayName.charAt(0).toUpperCase()}</span>
+              <h3>{identity.displayName}</h3>
+              <p>{identity.email}</p>
+              {tutorProfile.phone && <p>{String(tutorProfile.phone)}</p>}
+              <span className="state-pill state-active">Approved Tutor</span>
+            </article>
+            <article className="tutor-bank-card">
+              <h3>Bank Details</h3>
+              {bankLocked && <div className="tutor-info-banner">Bank details have already been submitted. Contact admin to update.</div>}
+              <form action={saveTutorBankDetailsAction} className="mentor-session-form">
+                <div className="manager-form-grid">
+                  <label>Account Holder Name<input name="accountHolder" required minLength={2} maxLength={120} defaultValue={bankDetails.accountHolder ?? ""} disabled={bankLocked} placeholder="Full name as in bank" /></label>
+                  <label>Account Number<input name="accountNumber" required minLength={6} maxLength={40} defaultValue={bankDetails.accountNumber ?? ""} disabled={bankLocked} placeholder="Account number" /></label>
+                  <label>Bank Name<input name="bankName" required minLength={2} maxLength={120} defaultValue={bankDetails.bankName ?? ""} disabled={bankLocked} placeholder="e.g. State Bank of India" /></label>
+                  <label>IFSC Code<input name="ifscCode" required minLength={4} maxLength={20} defaultValue={bankDetails.ifscCode ?? ""} disabled={bankLocked} placeholder="e.g. SBIN0070177" /></label>
+                  <label className="manager-form-wide">Phone Number<input name="phone" maxLength={20} defaultValue={String(tutorProfile.phone ?? "")} disabled={bankLocked} placeholder="Mobile number" /></label>
+                </div>
+                {!bankLocked && <button className="button button-primary" type="submit">Save Bank Details <span aria-hidden="true">→</span></button>}
+              </form>
+            </article>
+          </div>
         </section>
       </main>
     </div>

@@ -191,3 +191,58 @@ export async function endLiveClassAction(formData: FormData) {
   revalidatePath("/portal");
   redirect("/portal/teaching?live=ended");
 }
+
+export async function saveTutorBankDetailsAction(formData: FormData) {
+  const identity = await requireApprovedTutor();
+  const accountHolder = String(formData.get("accountHolder") ?? "").trim().slice(0, 120);
+  const accountNumber = String(formData.get("accountNumber") ?? "").trim().slice(0, 40);
+  const bankName = String(formData.get("bankName") ?? "").trim().slice(0, 120);
+  const ifscCode = String(formData.get("ifscCode") ?? "").trim().toUpperCase().slice(0, 20);
+  const phone = String(formData.get("phone") ?? "").trim().slice(0, 20);
+  if (accountHolder.length < 2 || accountNumber.length < 6 || bankName.length < 2 || ifscCode.length < 4) {
+    redirect("/portal/teaching?error=bank#profile");
+  }
+  const { db } = getFirebaseAdmin();
+  const profileRef = db.collection("profiles").doc(identity.uid);
+  const existing = await profileRef.get();
+  if (existing.data()?.bankDetailsSubmitted && identity.role !== "super_admin") {
+    redirect("/portal/teaching?error=bank-locked#profile");
+  }
+  await profileRef.set({
+    phone: phone || existing.data()?.phone || null,
+    bankDetails: { accountHolder, accountNumber, bankName, ifscCode },
+    bankDetailsSubmitted: true,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  revalidatePath("/portal/teaching");
+  redirect("/portal/teaching?saved=bank#profile");
+}
+
+export async function submitTaqreerReportAction(formData: FormData) {
+  const identity = await requireApprovedTutor();
+  const studentUid = String(formData.get("studentUid") ?? "").trim();
+  const studentName = String(formData.get("studentName") ?? "").trim().slice(0, 120);
+  const courseId = String(formData.get("courseId") ?? "").trim();
+  const courseTitle = String(formData.get("courseTitle") ?? "").trim().slice(0, 140);
+  const attendance = String(formData.get("attendance") ?? "Present").trim().slice(0, 40);
+  const portionsCovered = String(formData.get("portionsCovered") ?? "").trim().slice(0, 300);
+  const remarks = String(formData.get("remarks") ?? "").trim().slice(0, 500);
+  if (!studentUid || !courseId || portionsCovered.length < 2) {
+    redirect("/portal/teaching?error=taqreer#taqreer");
+  }
+  const { db } = getFirebaseAdmin();
+  await db.collection("taqreerReports").add({
+    tutorUid: identity.uid,
+    tutorName: identity.displayName,
+    studentUid,
+    studentName,
+    courseId,
+    courseTitle,
+    attendance,
+    portionsCovered,
+    remarks,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  revalidatePath("/portal/teaching");
+  redirect("/portal/teaching?saved=taqreer#taqreer");
+}
