@@ -1111,6 +1111,26 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .login-brand-text strong { color: var(--green-deep); font-family: var(--display); font-size: 17px; font-weight: 800; letter-spacing: .12em; }
 .login-brand-text span { color: var(--green); font-size: 9px; font-weight: 750; letter-spacing: .42em; margin-top: 2px; }
 
+.tutor-dash-page { background: #f4fbf6 !important; color: #123b28 !important; }
+.tutor-dash-page .portal-stats article,
+.tutor-dash-page .tutor-sidebar,
+.tutor-dash-page .tutor-grid-card,
+.tutor-dash-page .tutor-table-wrap,
+.tutor-dash-page .tutor-course-card,
+.tutor-dash-page .mentor-session-form,
+.tutor-dash-page .course-creation-panel,
+.tutor-dash-page .empty-catalog { background: #ffffff !important; border-color: #dcebe0 !important; color: #123b28 !important; }
+.tutor-dash-page .tutor-module { background: #f7fcf8 !important; border-color: #dcebe0 !important; }
+.tutor-dash-page h1, .tutor-dash-page h2, .tutor-dash-page h3, .tutor-dash-page strong, .tutor-dash-page td { color: #123b28 !important; }
+.tutor-dash-page p, .tutor-dash-page small, .tutor-dash-page span, .tutor-dash-page label { color: #4c6657 !important; }
+.tutor-dash-page input, .tutor-dash-page select, .tutor-dash-page textarea { background: #ffffff !important; color: #123b28 !important; border-color: #cfe0d3 !important; }
+.tutor-dash-page .button-primary { background: #16834a !important; color: #ffffff !important; }
+.tutor-dash-page .button-outline { background: #ffffff !important; color: #0b5135 !important; border-color: #b8d6c0 !important; }
+.tutor-dash-page .tutor-sidebar nav a:hover,
+.tutor-dash-page .tutor-sidebar nav a.active { background: #e8f5ec !important; color: #0b5135 !important; }
+.tutor-dash-page .tutor-grid-card-banner { background: linear-gradient(135deg, #e8f5ec, #cdebd6) !important; }
+.tutor-dash-page .tutor-table th { background: #e8f5ec !important; color: #0b5135 !important; }
+
 .tutor-dash-shell { max-width: 1200px; }
 .tutor-dash-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 16px; }
 .tutor-sidebar { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 28px rgb(20 64 38 / 4%); }
