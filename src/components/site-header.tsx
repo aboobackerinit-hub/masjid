@@ -12,8 +12,6 @@ export function SiteHeader() {
         <nav className="desktop-nav" aria-label="Main navigation">
           <Link href="/#home">Home</Link>
           <Link href="/about">About</Link>
-          <Link href="/#why-choose">Why choose us</Link>
-          <Link href="/#faculties">Faculties</Link>
           <Link href="/#courses">Courses</Link>
           <Link href="/contact">Contact</Link>
         </nav>
@@ -28,8 +26,6 @@ export function SiteHeader() {
           <nav aria-label="Mobile navigation">
             <Link href="/#home">Home</Link>
             <Link href="/about">About</Link>
-            <Link href="/#why-choose">Why choose us</Link>
-            <Link href="/#faculties">Faculties</Link>
             <Link href="/#courses">Courses</Link>
             <Link href="/contact">Contact</Link>
             <Link href="/login">Log in</Link>

@@ -62,8 +62,6 @@ export default async function HomePage() {
           <nav className="home-desktop-nav" aria-label="Main navigation">
             <Link href="#home">Home</Link>
             <Link href="/about">About</Link>
-            <Link href="#why-choose">Why choose us</Link>
-            <Link href="#faculties">Faculties</Link>
             <Link href="#courses">Courses</Link>
             <Link href="/contact">Contact</Link>
           </nav>
@@ -76,8 +74,8 @@ export default async function HomePage() {
           <details className="home-mobile-menu">
             <summary aria-label="Open navigation"><span /><span /><span /></summary>
             <nav aria-label="Mobile navigation">
-              <Link href="#home">Home</Link><Link href="/about">About</Link><Link href="#why-choose">Why choose us</Link>
-              <Link href="#faculties">Faculties</Link><Link href="#courses">Courses</Link><Link href="/contact">Contact</Link>
+              <Link href="#home">Home</Link><Link href="/about">About</Link>
+              <Link href="#courses">Courses</Link><Link href="/contact">Contact</Link>
               <Link href="/login">Log in</Link><Link href="/register">Join Now</Link>
             </nav>
           </details>
