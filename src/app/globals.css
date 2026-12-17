@@ -1104,3 +1104,53 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
   .live-class-card { flex-direction: column; align-items: flex-start; }
 }
 
+/* Login card logo & Tutor white/light-green sidebar dashboard */
+.login-brand-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 18px; text-align: center; }
+.login-card-logo { width: 68px; height: 68px; border-radius: 18px; object-fit: cover; box-shadow: 0 10px 26px rgb(11 81 53 / 12%); }
+.login-brand-text { display: flex; flex-direction: column; line-height: 1.05; }
+.login-brand-text strong { color: var(--green-deep); font-family: var(--display); font-size: 17px; font-weight: 800; letter-spacing: .12em; }
+.login-brand-text span { color: var(--green); font-size: 9px; font-weight: 750; letter-spacing: .42em; margin-top: 2px; }
+
+.tutor-dash-shell { max-width: 1200px; }
+.tutor-dash-layout { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 16px; }
+.tutor-sidebar { position: sticky; top: 96px; display: flex; flex-direction: column; gap: 14px; padding: 18px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 28px rgb(20 64 38 / 4%); }
+.tutor-sidebar-user { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.tutor-sidebar-user strong { display: block; color: var(--green-ink); font-size: 12px; }
+.tutor-sidebar-user small { display: block; color: var(--muted); font-size: 10px; word-break: break-all; }
+.tutor-sidebar nav { display: flex; flex-direction: column; gap: 4px; }
+.tutor-sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 650; transition: background .18s ease, color .18s ease; }
+.tutor-sidebar nav a:hover, .tutor-sidebar nav a.active { color: var(--green-deep); background: var(--green-wash); }
+.tutor-sidebar-footer { padding-top: 10px; border-top: 1px solid var(--line); }
+.tutor-dash-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.tutor-dash-section { display: flex; flex-direction: column; gap: 14px; }
+.tutor-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.tutor-grid-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 26px rgb(20 64 38 / 4%); display: flex; flex-direction: column; }
+.tutor-grid-card-banner { position: relative; min-height: 112px; display: flex; align-items: flex-start; justify-content: space-between; padding: 14px; background: linear-gradient(135deg, #e7f6ec, #c8ebd4); }
+.tutor-grid-letter { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; color: #fff; background: var(--green); font-family: var(--display); font-size: 20px; font-weight: 800; }
+.tutor-grid-card-body { padding: 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+.tutor-grid-card-body h3 { margin: 0; color: var(--green-ink); font-family: var(--display); font-size: 17px; }
+.tutor-grid-card-body p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.tutor-grid-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: auto; padding-top: 8px; color: var(--green-deep); font-size: 10px; font-weight: 700; }
+.tutor-grid-actions { display: flex; gap: 8px; margin-top: 6px; }
+.tutor-grid-actions .button { min-height: 36px; padding-inline: 12px; font-size: 11px; flex: 1; }
+.tutor-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 14px; background: var(--paper); }
+.tutor-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tutor-table th, .tutor-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+.tutor-table th { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; background: var(--green-wash); }
+.tutor-table tr:last-child td { border-bottom: 0; }
+
+@media (prefers-color-scheme: dark) {
+  .login-brand-text strong { color: #e1f1e4; }
+  .tutor-sidebar, .tutor-grid-card, .tutor-table-wrap { border-color: #33473a; background: #17241b; }
+  .tutor-sidebar nav a:hover, .tutor-sidebar nav a.active { color: #e8f5ec; background: #213829; }
+  .tutor-grid-card-banner { background: linear-gradient(135deg, #1b3826, #264d34); }
+  .tutor-grid-meta { color: #9be0aa; }
+  .tutor-table th { background: #13251a; }
+}
+
+@media (max-width: 900px) {
+  .tutor-dash-layout { grid-template-columns: 1fr; }
+  .tutor-sidebar { position: static; }
+  .tutor-card-grid { grid-template-columns: 1fr; }
+}
+

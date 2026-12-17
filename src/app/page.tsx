@@ -56,7 +56,7 @@ export default async function HomePage() {
       <header className="home-nav">
         <div className="home-container home-nav-inner">
           <Link href="/" className="home-brand" aria-label="Masjid Academy home">
-            <Image className="home-brand-image" src="/icons/icon.svg" alt="" width={54} height={54} priority />
+            <Image className="home-brand-image" src="/icons/logo.png" alt="Masjid Academy logo" width={54} height={54} priority />
             <span className="home-brand-copy"><strong>MASJID</strong><span className="home-brand-academy">ACADEMY</span><small>Teach · Touch · Transform</small></span>
           </Link>
           <nav className="home-desktop-nav" aria-label="Main navigation">

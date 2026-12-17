@@ -136,85 +136,126 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
     "live-url": "Custom meeting links must start with https://.",
   };
 
-  return <section className="section portal-page"><div className="shell">
-    <div className="portal-subnav"><Link className="back-link" href={isSuperAdmin ? "/portal/admin" : "/portal"}>← {isSuperAdmin ? "Admin overview" : "Portal home"}</Link><span className="eyebrow">Tutor workspace</span></div>
-    <div className="portal-topline"><div className="portal-brandline"><span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span><div><span className="eyebrow">Teach with Masjid Academy</span><h1>As-salamu alaykum, {identity.displayName.split(" ")[0]}.</h1></div></div><LogoutButton /></div>
+  return <section className="section portal-page tutor-dash-page"><div className="shell tutor-dash-shell">
+    <div className="portal-subnav"><Link className="back-link" href={isSuperAdmin ? "/portal/admin" : "/portal"}>← {isSuperAdmin ? "Admin overview" : "Portal home"}</Link><span className="eyebrow">MASJID ACADEMY · TUTOR PANEL</span></div>
+    <div className="tutor-dash-layout">
+      <aside className="tutor-sidebar">
+        <div className="tutor-sidebar-user">
+          <span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span>
+          <div><strong>{identity.displayName}</strong><small>{identity.email}</small></div>
+        </div>
+        <nav aria-label="Tutor navigation">
+          <a href="#dashboard" className="active"><span aria-hidden="true">⊞</span> Dashboard</a>
+          <a href="#live-classes"><span aria-hidden="true">◉</span> Live Classes</a>
+          <a href="#my-courses"><span aria-hidden="true">✳</span> My Courses</a>
+          <a href="#assigned-students"><span aria-hidden="true">◎</span> Assigned Students</a>
+          <a href="#new-course"><span aria-hidden="true">＋</span> Create Course</a>
+        </nav>
+        <div className="tutor-sidebar-footer"><LogoutButton /></div>
+      </aside>
 
-    <div className="portal-stats">
-      <article><span>Assigned courses</span><strong>{courses.length}</strong></article>
-      <article><span>Assigned students</span><strong>{assignedStudents.length}</strong></article>
-      <article><span>Active live classes</span><strong>{activeLiveClasses.length}</strong></article>
+      <main className="tutor-dash-main" id="dashboard">
+        <div className="portal-stats">
+          <article><span>Assigned courses</span><strong>{courses.length}</strong></article>
+          <article><span>Assigned students</span><strong>{assignedStudents.length}</strong></article>
+          <article><span>Active live classes</span><strong>{activeLiveClasses.length}</strong></article>
+        </div>
+
+        {params.live === "started" && <p className="form-notice form-success" role="status">Live class started! Your assigned students and mentor can join now.</p>}
+        {params.live === "ended" && <p className="form-notice form-success" role="status">Live class marked as ended.</p>}
+        {params.submitted && <p className="form-notice form-success" role="status">Course submitted. The academy team will review it before publishing.</p>}
+        {params.lesson && <p className="form-notice form-success" role="status">Lesson saved to your course.</p>}
+        {params.error && <p className="form-notice form-error" role="alert">{errors[params.error] ?? "That action could not be completed."}</p>}
+
+        <section className="tutor-dash-section" id="my-courses">
+          <div className="section-heading tutor-heading"><div><span className="eyebrow">Teaching workspace</span><h2>My Courses</h2></div><a className="button button-primary" href="#new-course">Create a course ＋</a></div>
+          {courses.length ? <div className="tutor-card-grid">{courses.map((course) => {
+            const lessonCount = course.modules.reduce((total, item) => total + item.lessons.length, 0);
+            const courseStudents = assignedStudents.filter((student) => student.courseId === course.id);
+            return <article className="tutor-grid-card" key={course.id}>
+              <div className="tutor-grid-card-banner">
+                <span className="tutor-grid-letter">{course.title.charAt(0).toUpperCase()}</span>
+                <span className={"state-pill state-" + course.state}>{course.state.replaceAll("_", " ")}</span>
+              </div>
+              <div className="tutor-grid-card-body">
+                <h3>{course.title}</h3>
+                <p>{course.summary || "Structured lessons and live guidance."}</p>
+                <div className="tutor-grid-meta">
+                  <span>{formatPrice(course.priceInr)}</span>
+                  <span>{course.modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span>
+                </div>
+                <div className="tutor-grid-actions">
+                  <form action={startLiveClassAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary" type="submit">Live <span aria-hidden="true">◉</span></button></form>
+                  <a className="button button-outline" href={"#course-" + course.id}>Manage</a>
+                </div>
+              </div>
+            </article>;
+          })}</div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">✳</div><div><h2>No courses assigned yet</h2><p>Create a draft below or ask the academy manager to assign a course to you.</p></div></div>}
+        </section>
+
+        <section className="live-control-panel" id="live-classes">
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Live classroom</span><h2>Start a live class</h2></div></div>
+          <form action={startLiveClassAction} className="mentor-session-form">
+            <div className="manager-form-grid">
+              <label>Course
+                <select name="courseId" defaultValue={courses[0]?.id ?? ""}>
+                  {courses.length === 0 && <option value="">General academy live session</option>}
+                  {courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.state})</option>)}
+                </select>
+              </label>
+              <label>Session title (optional)<input name="title" maxLength={140} placeholder="e.g. Tajwid Practice · Live Session" /></label>
+              <label className="manager-form-wide">Meeting link (optional — leave blank to auto-create an instant classroom link)<input name="meetingUrl" type="url" maxLength={1000} placeholder="https://meet.jit.si/... or Google Meet / Zoom link" /></label>
+            </div>
+            <button className="button button-primary" type="submit">Start live class now <span aria-hidden="true">→</span></button>
+          </form>
+
+          {activeLiveClasses.length > 0 && <div className="live-class-list">
+            {activeLiveClasses.map((item) => <article className="live-class-card" key={item.id}>
+              <div>
+                <span className={"state-pill " + (item.status === "live" ? "state-live" : "state-pending")}>{item.status === "live" ? "LIVE NOW" : "PAUSED BY MENTOR"}</span>
+                <h3>{item.title}</h3>
+                <p>{item.courseTitle} · Started {item.startedAtLabel}</p>
+                {item.mentorNote && <p className="mentor-session-notes">Mentor note: {item.mentorNote}</p>}
+              </div>
+              <div className="manager-inline-action">
+                {item.status === "live" && item.meetingUrl && <a className="button button-primary" href={item.meetingUrl} target="_blank" rel="noreferrer">Open live classroom <span aria-hidden="true">↗</span></a>}
+                <form action={endLiveClassAction}><input type="hidden" name="liveClassId" value={item.id} /><button className="button button-outline" type="submit">End class</button></form>
+              </div>
+            </article>)}
+          </div>}
+        </section>
+
+        <section className="mentor-section" id="assigned-students">
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Your learners</span><h2>Assigned students &amp; courses</h2></div></div>
+          {assignedStudents.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Email</th><th>Course</th><th>Status</th></tr></thead><tbody>
+            {assignedStudents.map((item) => <tr key={item.enrollmentId}><td><strong>{item.studentName}</strong></td><td>{item.studentEmail || "—"}</td><td>{item.courseTitle}</td><td><span className={"state-pill state-" + item.state}>{item.state}</span></td></tr>)}
+          </tbody></table></div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◎</div><div><h3>No students enrolled in your courses yet</h3><p>When students join or the manager assigns them to your courses, they will appear here.</p></div></div>}
+        </section>
+
+        {courses.length > 0 && <section className="tutor-dash-section">
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Curriculum details</span><h2>Course modules &amp; lessons</h2></div></div>
+          <div className="tutor-course-list">{courses.map((course) => {
+            const modules = course.modules;
+            const lessonCount = modules.reduce((total, item) => total + item.lessons.length, 0);
+            return <article className="tutor-course-card" id={"course-" + course.id} key={course.id}>
+              <div className="tutor-course-head"><div><span className={"state-pill state-" + course.state}>{course.state.replaceAll("_", " ")}</span><h2>{course.title}</h2><p>{course.summary || "Add a summary to introduce your course."}</p>
+                <div className="media-links-row">
+                  {course.introVideoUrl && <a className="media-chip" href={course.introVideoUrl} target="_blank" rel="noreferrer">Intro video ↗</a>}
+                  {course.syllabusPdfUrl && <a className="media-chip" href={course.syllabusPdfUrl} target="_blank" rel="noreferrer">Syllabus PDF ↗</a>}
+                </div>
+              </div><div className="tutor-course-metrics"><strong>{formatPrice(course.priceInr)}</strong><span>{modules.length} modules · {lessonCount} lessons</span></div></div>
+              {modules.map((module) => <div className="tutor-module" key={module.id}><strong>{module.title}</strong><span>{module.lessons.length} lessons</span><ul>{module.lessons.map((lesson) => <li key={lesson.id}><span>{lesson.title}</span>{lesson.videoUrl && <a className="media-chip" href={lesson.videoUrl} target="_blank" rel="noreferrer">Video ↗</a>}{lesson.pdfUrl && <a className="media-chip" href={lesson.pdfUrl} target="_blank" rel="noreferrer">PDF ↗</a>}</li>)}</ul></div>)}
+              <div className="tutor-actions">
+                <form action={startLiveClassAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary" type="submit">Start live class <span aria-hidden="true">→</span></button></form>
+                {(course.state === "draft" || course.state === "rejected" || isSuperAdmin) && <AddLessonForm courseId={course.id} modules={modules} />}
+                {(course.state === "draft" || course.state === "rejected") && <form action={submitCourseAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-outline" type="submit" disabled={lessonCount === 0}>Submit for approval <span aria-hidden="true">→</span></button></form>}
+              </div>
+            </article>;
+          })}</div>
+        </section>}
+
+        <div className="course-creation-panel" id="new-course"><div className="creation-intro"><span className="eyebrow">A new course begins here</span><h2>Create a course draft</h2><p>Your work stays private until you submit it and an academy reviewer approves it.</p></div><NewCourseForm categories={categories} /></div>
+      </main>
     </div>
-
-    {params.live === "started" && <p className="form-notice form-success" role="status">Live class started! Your assigned students and mentor can join now.</p>}
-    {params.live === "ended" && <p className="form-notice form-success" role="status">Live class marked as ended.</p>}
-    {params.submitted && <p className="form-notice form-success" role="status">Course submitted. The academy team will review it before publishing.</p>}
-    {params.lesson && <p className="form-notice form-success" role="status">Lesson saved to your course.</p>}
-    {params.error && <p className="form-notice form-error" role="alert">{errors[params.error] ?? "That action could not be completed."}</p>}
-
-    <section className="live-control-panel">
-      <div className="section-heading portal-section-heading"><div><span className="eyebrow">Live classroom</span><h2>Start a live class</h2></div></div>
-      <form action={startLiveClassAction} className="mentor-session-form">
-        <div className="manager-form-grid">
-          <label>Course
-            <select name="courseId" defaultValue={courses[0]?.id ?? ""}>
-              {courses.length === 0 && <option value="">General academy live session</option>}
-              {courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.state})</option>)}
-            </select>
-          </label>
-          <label>Session title (optional)<input name="title" maxLength={140} placeholder="e.g. Tajwid Practice · Live Session" /></label>
-          <label className="manager-form-wide">Meeting link (optional — leave blank to auto-create an instant classroom link)<input name="meetingUrl" type="url" maxLength={1000} placeholder="https://meet.jit.si/... or Google Meet / Zoom link" /></label>
-        </div>
-        <button className="button button-primary" type="submit">Start live class now <span aria-hidden="true">→</span></button>
-      </form>
-
-      {activeLiveClasses.length > 0 && <div className="live-class-list">
-        {activeLiveClasses.map((item) => <article className="live-class-card" key={item.id}>
-          <div>
-            <span className={"state-pill " + (item.status === "live" ? "state-live" : "state-pending")}>{item.status === "live" ? "LIVE NOW" : "PAUSED BY MENTOR"}</span>
-            <h3>{item.title}</h3>
-            <p>{item.courseTitle} · Started {item.startedAtLabel}</p>
-            {item.mentorNote && <p className="mentor-session-notes">Mentor note: {item.mentorNote}</p>}
-          </div>
-          <div className="manager-inline-action">
-            {item.status === "live" && item.meetingUrl && <a className="button button-primary" href={item.meetingUrl} target="_blank" rel="noreferrer">Open live classroom <span aria-hidden="true">↗</span></a>}
-            <form action={endLiveClassAction}><input type="hidden" name="liveClassId" value={item.id} /><button className="button button-outline" type="submit">End class</button></form>
-          </div>
-        </article>)}
-      </div>}
-    </section>
-
-    <section className="mentor-section">
-      <div className="section-heading portal-section-heading"><div><span className="eyebrow">Your learners</span><h2>Assigned students &amp; courses</h2></div></div>
-      {assignedStudents.length ? <div className="mentor-learner-grid">
-        {assignedStudents.map((item) => <article className="mentor-learner-card" key={item.enrollmentId}>
-          <span className="portal-avatar">{item.studentName.charAt(0).toUpperCase()}</span>
-          <div><strong>{item.studentName}</strong><small>{item.studentEmail || "Student"} · {item.courseTitle}</small></div>
-          <span className={"state-pill state-" + item.state}>{item.state}</span>
-        </article>)}
-      </div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◎</div><div><h3>No students enrolled in your courses yet</h3><p>When students join or the manager assigns them to your courses, they will appear here.</p></div></div>}
-    </section>
-
-    <div className="section-heading tutor-heading"><div><span className="eyebrow">Curriculum</span><h2>Your assigned courses</h2></div><a className="button button-outline" href="#new-course">Create a course <span aria-hidden="true">＋</span></a></div>
-    <div className="tutor-course-list">{courses.length ? courses.map((course) => {
-      const modules = course.modules;
-      const lessonCount = modules.reduce((total, item) => total + item.lessons.length, 0);
-      const courseStudents = assignedStudents.filter((student) => student.courseId === course.id);
-      return <article className="tutor-course-card" key={course.id}>
-        <div className="tutor-course-head"><div><span className={"state-pill state-" + course.state}>{course.state.replaceAll("_", " ")}</span><h2>{course.title}</h2><p>{course.summary || "Add a summary to introduce your course."}</p>
-          <div className="media-links-row">
-            {course.introVideoUrl && <a className="media-chip" href={course.introVideoUrl} target="_blank" rel="noreferrer">Intro video ↗</a>}
-            {course.syllabusPdfUrl && <a className="media-chip" href={course.syllabusPdfUrl} target="_blank" rel="noreferrer">Syllabus PDF ↗</a>}
-          </div>
-        </div><div className="tutor-course-metrics"><strong>{formatPrice(course.priceInr)}</strong><span>{modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span></div></div>
-        {modules.map((module) => <div className="tutor-module" key={module.id}><strong>{module.title}</strong><span>{module.lessons.length} lessons</span><ul>{module.lessons.map((lesson) => <li key={lesson.id}><span>{lesson.title}</span>{lesson.videoUrl && <a className="media-chip" href={lesson.videoUrl} target="_blank" rel="noreferrer">Video ↗</a>}{lesson.pdfUrl && <a className="media-chip" href={lesson.pdfUrl} target="_blank" rel="noreferrer">PDF ↗</a>}</li>)}</ul></div>)}
-        <div className="tutor-actions">
-          <form action={startLiveClassAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary" type="submit">Start live class for this course <span aria-hidden="true">→</span></button></form>
-          {(course.state === "draft" || course.state === "rejected" || isSuperAdmin) && <AddLessonForm courseId={course.id} modules={modules} />}
-          {(course.state === "draft" || course.state === "rejected") && <form action={submitCourseAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-outline" type="submit" disabled={lessonCount === 0}>Submit for approval <span aria-hidden="true">→</span></button></form>}
-        </div>
-      </article>;
-    }) : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">✳</div><div><h2>No courses assigned yet</h2><p>Create a draft below or ask the academy manager to assign a course to you.</p></div></div>}</div>
-    <div className="course-creation-panel" id="new-course"><div className="creation-intro"><span className="eyebrow">A new course begins here</span><h2>Create a course draft</h2><p>Your work stays private until you submit it and an academy reviewer approves it.</p></div><NewCourseForm categories={categories} /></div>
   </div></section>;
 }

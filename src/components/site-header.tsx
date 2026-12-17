@@ -6,7 +6,7 @@ export function SiteHeader() {
     <header className="site-header">
       <div className="shell header-inner">
         <Link className="brand" href="/" aria-label="Masjid Academy home">
-          <Image className="brand-logo" src="/icons/icon.svg" alt="" width={52} height={52} priority />
+          <Image className="brand-logo" src="/icons/logo.png" alt="Masjid Academy logo" width={52} height={52} priority />
           <span className="brand-copy"><strong>MASJID</strong><span className="brand-academy">ACADEMY</span><small>Teach · Touch · Transform</small></span>
         </Link>
         <nav className="desktop-nav" aria-label="Main navigation">
