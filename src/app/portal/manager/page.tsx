@@ -34,6 +34,7 @@ const tabs = [
   { id: "courses", label: "Courses & lessons", icon: "✳", permission: "courses.read" },
   { id: "materials", label: "Videos & PDF library", icon: "▤", permission: "courses.manage" },
   { id: "enrollments", label: "Academic & students", icon: "◎", permission: "enrollments.read" },
+  { id: "reports", label: "Class reports", icon: "◷", permission: "courses.read" },
   { id: "applications", label: "Tutor & mentor approvals", icon: "♙", permission: "applications.manage" },
   { id: "payments", label: "Payments & refunds", icon: "₹", permission: "payments.read" },
   { id: "announcements", label: "Announcements & live classes", icon: "◉", permission: "announcements.manage" },
@@ -169,9 +170,11 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
   const applicationsPromise = currentTab === "applications" ? db.collection("profiles").where("approvalStatus", "==", "pending").get() : Promise.resolve(null);
   const paymentsPromise = currentTab === "payments" ? db.collection("payments").limit(100).get() : Promise.resolve(null);
   const refundsPromise = currentTab === "payments" ? db.collection("refundRequests").limit(100).get() : Promise.resolve(null);
-  const announcementsPromise = currentTab === "announcements" ? db.collection("announcements").limit(100).get() : Promise.resolve(null);
-  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows] = await Promise.all([
-    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise,
+  const announcementsPromise = ["announcements", "reports"].includes(currentTab) ? db.collection("announcements").limit(100).get() : Promise.resolve(null);
+  const liveClassesReportPromise = currentTab === "reports" ? db.collection("liveClasses").limit(200).get() : Promise.resolve(null);
+  const mentorSessionsReportPromise = currentTab === "reports" ? db.collection("mentorSessions").limit(200).get() : Promise.resolve(null);
+  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows, liveClassReportRows, mentorSessionReportRows] = await Promise.all([
+    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise, liveClassesReportPromise, mentorSessionsReportPromise,
   ]);
   const rawCourses = (courseRows?.docs ?? []).map((doc) => ({ doc, course: mapFirebaseCourse(doc.id, doc.data()) }))
     .sort((a, b) => b.course.created_at.localeCompare(a.course.created_at));
@@ -241,6 +244,56 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
     .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
   const paidTotal = payments.filter((payment) => payment.state === "paid").reduce((sum, payment) => sum + Number(payment.amountInr ?? 0), 0);
 
+  const nowMs = Date.now();
+  const toMs = (value: unknown) => {
+    const d = value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function"
+      ? value.toDate() as Date
+      : value instanceof Date ? value : value ? new Date(String(value)) : null;
+    return d && !Number.isNaN(d.getTime()) ? d.getTime() : null;
+  };
+  const liveClassReports = (liveClassReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow);
+  const mentorSessionReports = (mentorSessionReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow);
+  const scheduledLiveAnnouncements = announcements.filter((item) => item.kind === "live_class");
+
+  const reportTaken = [
+    ...liveClassReports.filter((c) => c.status === "ended").map((c) => ({
+      id: "lc-" + c.id, kind: "Tutor Live Class", title: String(c.title ?? "Live Class"),
+      detail: `${String(c.courseTitle ?? "Course")} · Tutor: ${String(c.tutorName ?? "Tutor")}`,
+      when: dateText(c.endedAt ?? c.startedAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+    ...mentorSessionReports.filter((s) => s.state === "completed").map((s) => ({
+      id: "ms-" + s.id, kind: "Mentor Check-in", title: String(s.title ?? "Mentoring Session"),
+      detail: "Completed mentoring session",
+      when: dateText(s.startsAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+  ];
+  const reportLiveNow = liveClassReports.filter((c) => c.status === "live" || c.status === "paused_by_mentor").map((c) => ({
+    id: "lc-live-" + c.id, status: String(c.status), title: String(c.title ?? "Live Class"),
+    detail: `${String(c.courseTitle ?? "Course")} · Tutor: ${String(c.tutorName ?? "Tutor")}`,
+    when: dateText(c.startedAt, { dateStyle: "medium", timeStyle: "short" }),
+    meetingUrl: c.meetingUrl ? String(c.meetingUrl) : null,
+  }));
+  const reportPending = [
+    ...mentorSessionReports.filter((s) => s.state === "scheduled" && (toMs(s.startsAt) ?? 0) >= nowMs).map((s) => ({
+      id: "ms-p-" + s.id, kind: "Mentor Session", title: String(s.title ?? "Mentoring Session"),
+      when: dateText(s.startsAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+    ...scheduledLiveAnnouncements.filter((a) => (toMs(a.startsAt) ?? 0) >= nowMs).map((a) => ({
+      id: "an-p-" + a.id, kind: "Scheduled Live Class", title: String(a.title ?? "Live Class"),
+      when: dateText(a.startsAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+  ];
+  const reportMissed = [
+    ...mentorSessionReports.filter((s) => s.state === "scheduled" && (toMs(s.startsAt) ?? Number.MAX_SAFE_INTEGER) < nowMs).map((s) => ({
+      id: "ms-m-" + s.id, kind: "Mentor Session", title: String(s.title ?? "Mentoring Session"),
+      when: dateText(s.startsAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+    ...scheduledLiveAnnouncements.filter((a) => (toMs(a.startsAt) ?? Number.MAX_SAFE_INTEGER) < nowMs).map((a) => ({
+      id: "an-m-" + a.id, kind: "Scheduled Live Class", title: String(a.title ?? "Live Class"),
+      when: dateText(a.startsAt, { dateStyle: "medium", timeStyle: "short" }),
+    })),
+  ];
+
   return <section className="portal-page section"><div className="shell manager-shell">
     <div className="portal-subnav"><Link className="back-link" href="/portal">← Portal home</Link><span className="eyebrow">MASJID ACADEMY · MANAGER</span></div>
     <div className="manager-heading"><div><span className="eyebrow">Learning operations</span><h1>Manager <em>workspace.</em></h1><p>Publish courses, support learners, and keep the academy in sync.</p></div><div className="manager-identity"><span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span><span>{identity.displayName}</span></div></div>
@@ -305,6 +358,25 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Active records</span><h2>Course enrollments</h2></div></div>
       <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Joined {dateText(enrollment.enrolledAt)}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <form action={setEnrollmentStateAction} className="manager-inline-action"><input type="hidden" name="enrollmentId" value={enrollment.id} /><select name="state" defaultValue={enrollment.state} aria-label="Enrollment status"><option value="active">Active</option><option value="completed">Completed</option><option value="expired">Expired</option></select><button className="button button-outline" type="submit">Update</button></form>}</article>) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
     </section>}
+    {currentTab === "reports" && <section className="manager-section">
+      <div className="manager-section-heading"><div><span className="eyebrow">Academic &amp; class reports</span><h2>Taken, pending &amp; missed classes</h2></div><p>Live overview of completed classes, active rooms, upcoming sessions, and missed classes.</p></div>
+      <div className="portal-stats">
+        <article><span>Classes taken</span><strong>{reportTaken.length}</strong></article>
+        <article><span>Live now</span><strong>{reportLiveNow.length}</strong></article>
+        <article><span>Pending / upcoming</span><strong>{reportPending.length}</strong></article>
+        <article><span>Missed classes</span><strong>{reportMissed.length}</strong></article>
+      </div>
+      {reportLiveNow.length > 0 && <>
+        <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Active classrooms</span><h3>Live now</h3></div></div>
+        <div className="manager-data-list">{reportLiveNow.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.detail} · Started {item.when}</small></div><span className={"state-pill " + (item.status === "live" ? "state-live" : "state-pending")}>{item.status === "live" ? "LIVE" : "PAUSED"}</span>{item.meetingUrl && <a className="button button-outline" href={item.meetingUrl} target="_blank" rel="noreferrer">Open ↗</a>}</article>)}</div>
+      </>}
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Completed</span><h3>Classes taken ({reportTaken.length})</h3></div></div>
+      <div className="manager-data-list">{reportTaken.length ? reportTaken.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · {item.detail} · {item.when}</small></div><span className="state-pill state-active">Taken</span></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No completed classes yet</h3><p>Ended tutor live classes and completed mentor sessions will appear here.</p></div></div>}</div>
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Upcoming</span><h3>Pending classes ({reportPending.length})</h3></div></div>
+      <div className="manager-data-list">{reportPending.length ? reportPending.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · Scheduled for {item.when}</small></div><span className="state-pill state-pending">Pending</span></article>) : <div className="empty-catalog"><div className="empty-symbol">◷</div><div><h3>No pending classes</h3><p>Upcoming scheduled classes will appear here.</p></div></div>}</div>
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Follow-up needed</span><h3>Missed classes ({reportMissed.length})</h3></div></div>
+      <div className="manager-data-list">{reportMissed.length ? reportMissed.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · Was scheduled for {item.when}</small></div><span className="state-pill state-rejected">Missed</span></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No missed classes</h3><p>Scheduled classes whose start time passed without completion will appear here.</p></div></div>}</div>
+    </section>}
     {currentTab === "applications" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Educator onboarding</span><h2>Tutor &amp; mentor approvals</h2></div><p>Approve only accounts with a verified academy application.</p></div>
       <div className="manager-data-list">{applications.length ? applications.map((application) => <article className="manager-data-row" key={application.id}><div><strong>{String(application.displayName ?? "Applicant")}</strong><small>{String(application.email ?? "—")} · {String(application.role)} · Applied {dateText(application.createdAt)}</small></div><form action={reviewApplicationAction} className="manager-inline-action"><input type="hidden" name="targetUser" value={application.id} /><button className="button button-outline" name="decision" value="reject" type="submit">Reject</button><button className="button button-primary" name="decision" value="approve" type="submit">Approve</button></form></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No pending applications</h3><p>New tutor and mentor applications will appear here.</p></div></div>}</div>
@@ -327,7 +399,7 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
       <div className="manager-announcement-list">{announcements.map((item) => <article className="manager-announcement-card" key={item.id}><div><span className="eyebrow">{item.kind === "live_class" ? "Live class" : "Announcement"} · {item.isPublished ? "Published" : "Draft"}</span><h3>{String(item.title ?? "")}</h3><p>{String(item.body ?? "")}</p>{item.startsAt && <small>{dateText(item.startsAt, { dateStyle: "medium", timeStyle: "short" })}</small>}{item.meetingUrl && <a href={String(item.meetingUrl)} target="_blank" rel="noreferrer" className="text-link">Open meeting link <span aria-hidden="true">↗</span></a>}</div><form action={setAnnouncementPublishedAction}><input type="hidden" name="announcementId" value={item.id} /><input type="hidden" name="isPublished" value={String(!item.isPublished)} /><button className="button button-outline" type="submit">{item.isPublished ? "Unpublish" : "Publish"}</button></form></article>)}</div>
     </section>}
     </main>
-    <nav className="manager-mobile-nav" aria-label="Manager sections">{allowedTabs.map((tab) => <Link key={tab.id} href={tabHref(tab.id)} className={currentTab === tab.id ? "active" : ""} aria-current={currentTab === tab.id ? "page" : undefined}><span aria-hidden="true">{tab.icon}</span><small>{tab.id === "enrollments" ? "Students" : tab.id === "applications" ? "Approvals" : tab.id === "announcements" ? "Updates" : tab.id === "payments" ? "Payments" : tab.id === "materials" ? "Media" : "Courses"}</small></Link>)}</nav>
+    <nav className="manager-mobile-nav" aria-label="Manager sections">{allowedTabs.map((tab) => <Link key={tab.id} href={tabHref(tab.id)} className={currentTab === tab.id ? "active" : ""} aria-current={currentTab === tab.id ? "page" : undefined}><span aria-hidden="true">{tab.icon}</span><small>{tab.id === "enrollments" ? "Students" : tab.id === "applications" ? "Approvals" : tab.id === "announcements" ? "Updates" : tab.id === "payments" ? "Payments" : tab.id === "materials" ? "Media" : tab.id === "reports" ? "Reports" : "Courses"}</small></Link>)}</nav>
     </div>
   </div></section>;
 }

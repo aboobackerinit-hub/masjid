@@ -128,3 +128,51 @@ export async function createAcademyUserAction(formData: FormData) {
   revalidatePath("/portal/manager");
   redirect("/portal/admin?created=1");
 }
+
+export async function editAcademyUserAction(formData: FormData) {
+  const identity = await requireSuperAdmin();
+  const targetUid = String(formData.get("targetUser") ?? "").trim();
+  const displayName = String(formData.get("displayName") ?? "").trim();
+  const role = String(formData.get("role") ?? "");
+  const approvalStatus = String(formData.get("status") ?? "");
+  if (!targetUid || displayName.length < 2 || displayName.length > 100 ||
+      !["student", "tutor", "mentor", "manager", "super_admin"].includes(role) ||
+      !["approved", "pending", "rejected", "suspended"].includes(approvalStatus)) {
+    redirect("/portal/admin?error=access");
+  }
+
+  const { auth, db } = getFirebaseAdmin();
+  const profileRef = db.collection("profiles").doc(targetUid);
+  const target = await profileRef.get();
+  if (!target.exists) redirect("/portal/admin?error=access");
+
+  if (target.data()?.role === "super_admin" && (role !== "super_admin" || approvalStatus !== "approved")) {
+    const admins = await db.collection("profiles").where("role", "==", "super_admin").get();
+    if (admins.docs.filter((doc) => doc.id !== targetUid && doc.data().approvalStatus === "approved").length === 0) {
+      redirect("/portal/admin?error=last-admin");
+    }
+  }
+
+  const user = await auth.getUser(targetUid);
+  await auth.updateUser(targetUid, { displayName, disabled: approvalStatus === "suspended" });
+  const claims: Record<string, unknown> = { ...(user.customClaims ?? {}), role, approvalStatus };
+  if (role !== "manager") delete claims.permissions;
+  const permissions = role === "manager" ? (Array.isArray(user.customClaims?.permissions) && user.customClaims.permissions.length ? user.customClaims.permissions : managerPermissions) : [];
+  if (role === "manager") claims.permissions = permissions;
+  await auth.setCustomUserClaims(targetUid, claims);
+  await profileRef.set({
+    displayName,
+    role,
+    approvalStatus,
+    permissions,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  await auth.revokeRefreshTokens(targetUid);
+  await db.collection("auditLogs").add({
+    actorUid: identity.uid, action: "user.edited", targetId: targetUid, role, approvalStatus,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  revalidatePath("/portal/admin");
+  revalidatePath("/portal/manager");
+  redirect("/portal/admin?updated=1");
+}
