@@ -1111,6 +1111,17 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .login-brand-text strong { color: var(--green-deep); font-family: var(--display); font-size: 17px; font-weight: 800; letter-spacing: .12em; }
 .login-brand-text span { color: var(--green); font-size: 9px; font-weight: 750; letter-spacing: .42em; margin-top: 2px; }
 
+.auth-form .checkbox-label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
+.auth-form input[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 0; accent-color: var(--green); flex: 0 0 16px; }
+.about-cta .button-primary,
+.editorial-callout .button-primary,
+.editorial-page .editorial-callout a.button-primary,
+.editorial-page .about-cta a.button-primary { color: #ffffff !important; background: #16834a !important; opacity: 1 !important; box-shadow: 0 8px 20px rgb(22 131 74 / 22%); }
+.about-cta .button-primary:hover,
+.editorial-callout .button-primary:hover,
+.editorial-page .editorial-callout a.button-primary:hover,
+.editorial-page .about-cta a.button-primary:hover { color: #ffffff !important; background: #116d3d !important; }
+
 .tutor-dash-page { background: #f4fbf6 !important; color: #123b28 !important; }
 .tutor-dash-page .portal-stats article,
 .tutor-dash-page .tutor-sidebar,

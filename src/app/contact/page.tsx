@@ -5,7 +5,7 @@ import { EditorialPage } from "@/components/editorial-page";
 export const metadata: Metadata = { title: "Contact Masjid Academy" };
 
 export default function ContactPage() {
-  const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
+  const supportEmail = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || "masjidinacademy@gmail.com";
 
   return (
     <EditorialPage className="contact-page" eyebrow="Student support · Masjid Academy" title={<>How can we help <em>you today?</em></>}>

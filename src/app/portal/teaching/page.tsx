@@ -38,9 +38,18 @@ function formatTimestamp(value: unknown) {
     : "Just now";
 }
 
-export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ error?: string; submitted?: string; lesson?: string; live?: string; saved?: string }> }) {
+export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ tab?: string; error?: string; submitted?: string; lesson?: string; live?: string; saved?: string }> }) {
   if (!isFirebaseAdminConfigured()) redirect("/portal");
   const params = await searchParams;
+  const activeTab = ["dashboard", "majlis", "taqreer", "mukafaah", "profile"].includes(String(params.tab ?? ""))
+    ? String(params.tab)
+    : params.saved === "taqreer" || params.error === "taqreer"
+      ? "taqreer"
+      : params.saved === "bank" || params.error === "bank" || params.error === "bank-locked"
+        ? "profile"
+        : params.live === "started" || params.live === "ended"
+          ? "majlis"
+          : "dashboard";
   const identity = await getFirebaseIdentity();
   if (!identity) redirect("/login?role=tutor&next=%2Fportal%2Fteaching");
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
@@ -161,11 +170,11 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           <div><strong>{identity.displayName}</strong><small>{identity.email}</small></div>
         </div>
         <nav aria-label="Tutor navigation">
-          <a href="#dashboard" className="active"><span aria-hidden="true">⊞</span> Dashboard</a>
-          <a href="#live-classes"><span aria-hidden="true">◉</span> Majlis</a>
-          <a href="#taqreer"><span aria-hidden="true">▤</span> Taqreer</a>
-          <a href="#mukafaah"><span aria-hidden="true">◈</span> Mukafa&apos;ah</a>
-          <a href="#profile"><span aria-hidden="true">◎</span> Profile</a>
+          <Link href="/portal/teaching?tab=dashboard" className={activeTab === "dashboard" ? "active" : ""}><span aria-hidden="true">⊞</span> Dashboard</Link>
+          <Link href="/portal/teaching?tab=majlis" className={activeTab === "majlis" ? "active" : ""}><span aria-hidden="true">◉</span> Majlis</Link>
+          <Link href="/portal/teaching?tab=taqreer" className={activeTab === "taqreer" ? "active" : ""}><span aria-hidden="true">▤</span> Taqreer</Link>
+          <Link href="/portal/teaching?tab=mukafaah" className={activeTab === "mukafaah" ? "active" : ""}><span aria-hidden="true">◈</span> Mukafa&apos;ah</Link>
+          <Link href="/portal/teaching?tab=profile" className={activeTab === "profile" ? "active" : ""}><span aria-hidden="true">◎</span> Profile</Link>
         </nav>
         <div className="tutor-sidebar-footer"><LogoutButton /></div>
       </aside>
@@ -183,7 +192,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
         {params.lesson && <p className="form-notice form-success" role="status">Lesson saved to your course.</p>}
         {params.error && <p className="form-notice form-error" role="alert">{errors[params.error] ?? "That action could not be completed."}</p>}
 
-        <section className="tutor-dash-section" id="my-courses">
+        {activeTab === "dashboard" && <section className="tutor-dash-section" id="my-courses">
           <div className="section-heading tutor-heading"><div><span className="eyebrow">Teaching workspace</span><h2>Assigned students &amp; courses</h2></div></div>
           {courses.length ? <div className="tutor-card-grid">{courses.map((course) => {
             const lessonCount = course.modules.reduce((total, item) => total + item.lessons.length, 0);
@@ -209,9 +218,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           {assignedStudents.length > 0 && <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Email</th><th>Course</th><th>Status</th></tr></thead><tbody>
             {assignedStudents.map((item) => <tr key={item.enrollmentId}><td><strong>{item.studentName}</strong></td><td>{item.studentEmail || "—"}</td><td>{item.courseTitle}</td><td><span className={"state-pill state-" + item.state}>{item.state}</span></td></tr>)}
           </tbody></table></div>}
-        </section>
+        </section>}
 
-        <section className="live-control-panel" id="live-classes">
+        {activeTab === "majlis" && <section className="live-control-panel" id="live-classes">
           <div className="section-heading portal-section-heading"><div><span className="eyebrow">Majlis</span><h2>Start a live class</h2></div></div>
           <form action={startLiveClassAction} className="mentor-session-form">
             <div className="manager-form-grid">
@@ -241,9 +250,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
               </div>
             </article>)}
           </div>}
-        </section>
+        </section>}
 
-        <section className="tutor-dash-section" id="taqreer">
+        {activeTab === "taqreer" && <section className="tutor-dash-section" id="taqreer">
           <div className="section-heading portal-section-heading"><div><span className="eyebrow">Weekly Assessment</span><h2>Taqreer</h2></div></div>
           <div className="tutor-info-banner">Reports can be submitted on Sundays (or anytime for weekly review).</div>
           {params.saved === "taqreer" && <p className="form-notice form-success" role="status">Taqreer report submitted.</p>}
@@ -266,9 +275,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
               </td>
             </tr>)}
           </tbody></table></div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">▤</div><div><h3>No assigned students yet</h3><p>Students enrolled in your courses will appear here for weekly Taqreer.</p></div></div>}
-        </section>
+        </section>}
 
-        <section className="tutor-dash-section" id="mukafaah">
+        {activeTab === "mukafaah" && <section className="tutor-dash-section" id="mukafaah">
           <div className="section-heading portal-section-heading">
             <div><span className="eyebrow">Remuneration</span><h2>Mukafa&apos;ah</h2></div>
             <div className="mukafaah-totals"><span>Total Received: <strong>₹{totalReceived}/-</strong></span><span>Total Pending: <strong>₹{totalPending}/-</strong></span></div>
@@ -276,9 +285,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           {remunerations.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Sl No</th><th>Course</th><th>Student</th><th>Date</th><th>Amount</th><th>Status</th></tr></thead><tbody>
             {remunerations.map((row) => <tr key={row.id}><td>{row.sl}</td><td>{row.courseTitle}</td><td>{row.studentName}</td><td>{row.dateLabel}</td><td>₹{row.amountInr}</td><td><span className={"state-pill " + (row.status === "received" ? "state-active" : "state-pending")}>{row.status === "received" ? "Received" : "Pending"}</span></td></tr>)}
           </tbody></table></div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">◈</div><div><h3>No remuneration entries yet</h3><p>Your completed class payouts and pending remuneration will appear here.</p></div></div>}
-        </section>
+        </section>}
 
-        <section className="tutor-dash-section" id="profile">
+        {activeTab === "profile" && <section className="tutor-dash-section" id="profile">
           <div className="section-heading portal-section-heading"><div><span className="eyebrow">Account</span><h2>My Profile</h2></div></div>
           {params.saved === "bank" && <p className="form-notice form-success" role="status">Bank details saved.</p>}
           {params.error === "bank" && <p className="form-notice form-error" role="alert">Check all bank detail fields and try again.</p>}
@@ -305,7 +314,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
               </form>
             </article>
           </div>
-        </section>
+        </section>}
       </main>
     </div>
   </div></section>;
