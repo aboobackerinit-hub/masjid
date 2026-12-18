@@ -111,7 +111,7 @@ export default async function MentoringPage({ searchParams }: { searchParams: Pr
               <p>{item.courseTitle} · Tutor: {item.tutorName} · Started {item.started.label}</p>
               {item.mentorNote && <p className="mentor-session-notes">Mentor note: {item.mentorNote}</p>}
             </div>
-            {item.meetingUrl && item.status !== "ended" && <a className="button button-primary" href={item.meetingUrl} target="_blank" rel="noreferrer">Join live class <span aria-hidden="true">↗</span></a>}
+            {item.status !== "ended" && <Link className="button button-primary" href={`/portal/classroom/${item.id}`}>Join live class <span aria-hidden="true">→</span></Link>}
           </div>
           {item.status !== "ended" && <form action={controlTutorLiveClassAction} className="mentor-live-controls">
             <input type="hidden" name="liveClassId" value={item.id} />

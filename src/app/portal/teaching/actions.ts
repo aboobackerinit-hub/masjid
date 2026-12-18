@@ -149,7 +149,8 @@ export async function startLiveClassAction(formData: FormData) {
     }
   }
 
-  const meetingUrl = customUrl || `https://meet.jit.si/masjid-academy-${roomBase}-${randomUUID().slice(0, 8)}`;
+  const jitsiDomain = (process.env.JITSI_DOMAIN || "meet.ffmuc.net").replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  const meetingUrl = customUrl || `https://${jitsiDomain}/masjid-academy-${roomBase}-${randomUUID().slice(0, 8)}`;
   const title = customTitle || `${courseTitle} — Live Class`;
 
   await db.collection("liveClasses").add({

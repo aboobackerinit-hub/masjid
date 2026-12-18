@@ -68,6 +68,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
       <Link href="/portal/manager?tab=applications"><span aria-hidden="true">♙</span><div><strong>Tutor &amp; mentor approvals</strong><small>Approve or reject staff applications.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/manager?tab=payments"><span aria-hidden="true">₹</span><div><strong>Payments &amp; refunds</strong><small>Review paid transactions and refund requests.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/manager?tab=announcements"><span aria-hidden="true">◉</span><div><strong>Announcements &amp; live notices</strong><small>Publish updates and schedule student notices.</small></div><b aria-hidden="true">→</b></Link>
+      <Link href="/portal/manager?tab=reports"><span aria-hidden="true">◷</span><div><strong>Reports (Day / Week / Month)</strong><small>Filter all, class, student, tutor &amp; date reports.</small></div><b aria-hidden="true">→</b></Link>
+      <Link href="/portal/manager?tab=payouts"><span aria-hidden="true">◈</span><div><strong>Tutor Bank &amp; Mukafa&apos;ah</strong><small>View tutor bank details and send salary payouts.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/review-courses"><span aria-hidden="true">✓</span><div><strong>Tutor course review</strong><small>Review draft courses submitted by tutors.</small></div><b aria-hidden="true">→</b></Link>
     </div>
     <div className="admin-section-head"><div><span className="eyebrow">Direct provisioning</span><h2>Create or update an account</h2></div><p>Create verified Student, Tutor, Mentor, Manager, or Super Admin accounts directly in Firebase.</p></div>

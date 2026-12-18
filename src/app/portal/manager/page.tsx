@@ -6,9 +6,11 @@ import {
   assignMentorAction,
   assignTutorMentorAction,
   createAnnouncementAction,
+  createTutorRemunerationAction,
   deleteManagerLessonAction,
   deleteStudyMaterialAction,
   enrollStudentAction,
+  markRemunerationReceivedAction,
   reviewApplicationAction,
   reviewRefundAction,
   saveManagerCourseAction,
@@ -18,6 +20,7 @@ import {
   setStudyMaterialPublishedAction,
 } from "@/app/portal/manager/actions";
 import { ManagerRefundButton } from "@/components/manager-refund-button";
+import { PrintReportButton } from "@/components/print-report-button";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission } from "@/lib/firebase/server-auth";
 import { formatPrice, mapFirebaseCourse, type Course } from "@/lib/courses";
@@ -34,7 +37,8 @@ const tabs = [
   { id: "courses", label: "Courses & lessons", icon: "✳", permission: "courses.read" },
   { id: "materials", label: "Videos & PDF library", icon: "▤", permission: "courses.manage" },
   { id: "enrollments", label: "Academic & students", icon: "◎", permission: "enrollments.read" },
-  { id: "reports", label: "Class reports", icon: "◷", permission: "courses.read" },
+  { id: "reports", label: "Reports (Day/Week/Month)", icon: "◷", permission: "courses.read" },
+  { id: "payouts", label: "Tutor Bank & Mukafa'ah", icon: "◈", permission: "payments.read" },
   { id: "applications", label: "Tutor & mentor approvals", icon: "♙", permission: "applications.manage" },
   { id: "payments", label: "Payments & refunds", icon: "₹", permission: "payments.read" },
   { id: "announcements", label: "Announcements & live classes", icon: "◉", permission: "announcements.manage" },
@@ -145,7 +149,23 @@ function tabHref(tab: string) {
   return "/portal/manager?tab=" + tab;
 }
 
-export default async function ManagerPortalPage({ searchParams }: { searchParams: Promise<{ tab?: string; error?: string; saved?: string; access?: string }> }) {
+export default async function ManagerPortalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    tab?: string;
+    error?: string;
+    saved?: string;
+    access?: string;
+    scope?: string;
+    period?: string;
+    date?: string;
+    courseId?: string;
+    studentUid?: string;
+    tutorUid?: string;
+    slipMonth?: string;
+  }>;
+}) {
   if (!isFirebaseAdminConfigured()) {
     return <section className="portal-page section"><div className="shell status-panel"><span className="eyebrow">Manager portal · Firebase</span><h1>Finish server setup</h1><p>The Firebase web app is configured. Add the Firebase Admin service account to the server as <code>FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON</code> or set <code>GOOGLE_APPLICATION_CREDENTIALS</code>, then restart the app to enable manager data and actions.</p></div></section>;
   }
@@ -158,14 +178,14 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
   if (!allowedTabs.length) return <section className="portal-page section"><div className="shell status-panel"><span className="eyebrow">Manager portal</span><h1>Your workspace access is not configured</h1><p>A Firebase administrator must grant manager permissions to this account.</p><Link className="button button-outline" href="/portal">Return to portal</Link></div></section>;
   const currentTab = allowedTabs.some((tab) => tab.id === params.tab) ? params.tab! : allowedTabs[0].id;
   const { db } = getFirebaseAdmin();
-  const coursesPromise = ["courses", "materials", "enrollments"].includes(currentTab) && allowedTabs.some((tab) => tab.id === "courses")
+  const coursesPromise = ["courses", "materials", "enrollments", "reports", "payouts"].includes(currentTab) && allowedTabs.some((tab) => tab.id === "courses")
     ? db.collection("courses").get()
     : Promise.resolve(null);
   const categoriesPromise = ["courses", "materials"].includes(currentTab) ? db.collection("categories").get() : Promise.resolve(null);
-  const tutorsPromise = ["courses", "enrollments"].includes(currentTab) ? db.collection("profiles").where("role", "==", "tutor").limit(100).get() : Promise.resolve(null);
+  const tutorsPromise = ["courses", "enrollments", "reports", "payouts"].includes(currentTab) ? db.collection("profiles").where("role", "==", "tutor").limit(100).get() : Promise.resolve(null);
   const materialsPromise = currentTab === "materials" ? db.collection("studyMaterials").limit(100).get() : Promise.resolve(null);
   const enrollmentsPromise = currentTab === "enrollments" ? db.collection("enrollments").limit(100).get() : Promise.resolve(null);
-  const mentorStudentsPromise = currentTab === "enrollments" ? db.collection("profiles").where("role", "==", "student").limit(100).get() : Promise.resolve(null);
+  const mentorStudentsPromise = ["enrollments", "reports", "payouts"].includes(currentTab) ? db.collection("profiles").where("role", "==", "student").limit(100).get() : Promise.resolve(null);
   const mentorsPromise = ["courses", "enrollments"].includes(currentTab) ? db.collection("profiles").where("role", "==", "mentor").limit(100).get() : Promise.resolve(null);
   const applicationsPromise = currentTab === "applications" ? db.collection("profiles").where("approvalStatus", "==", "pending").get() : Promise.resolve(null);
   const paymentsPromise = currentTab === "payments" ? db.collection("payments").limit(100).get() : Promise.resolve(null);
@@ -173,8 +193,10 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
   const announcementsPromise = ["announcements", "reports"].includes(currentTab) ? db.collection("announcements").limit(100).get() : Promise.resolve(null);
   const liveClassesReportPromise = currentTab === "reports" ? db.collection("liveClasses").limit(200).get() : Promise.resolve(null);
   const mentorSessionsReportPromise = currentTab === "reports" ? db.collection("mentorSessions").limit(200).get() : Promise.resolve(null);
-  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows, liveClassReportRows, mentorSessionReportRows] = await Promise.all([
-    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise, liveClassesReportPromise, mentorSessionsReportPromise,
+  const taqreerReportPromise = currentTab === "reports" ? db.collection("taqreerReports").limit(200).get() : Promise.resolve(null);
+  const remunerationsPromise = currentTab === "payouts" ? db.collection("tutorRemunerations").limit(200).get() : Promise.resolve(null);
+  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows, liveClassReportRows, mentorSessionReportRows, taqreerReportRows, remunerationRows] = await Promise.all([
+    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise, liveClassesReportPromise, mentorSessionsReportPromise, taqreerReportPromise, remunerationsPromise,
   ]);
   const rawCourses = (courseRows?.docs ?? []).map((doc) => ({ doc, course: mapFirebaseCourse(doc.id, doc.data()) }))
     .sort((a, b) => b.course.created_at.localeCompare(a.course.created_at));
@@ -244,6 +266,51 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
     .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
   const paidTotal = payments.filter((payment) => payment.state === "paid").reduce((sum, payment) => sum + Number(payment.amountInr ?? 0), 0);
 
+  const tutorBankProfiles = ((tutorRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[])
+    .sort((a, b) => String(a.displayName ?? "").localeCompare(String(b.displayName ?? "")));
+  const remunerationList = ((remunerationRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[]);
+  const slipTutorUid = String(params.tutorUid ?? (allTutors[0]?.id ?? "")).trim();
+  const slipMonth = /^\d{4}-\d{2}$/.test(String(params.slipMonth ?? "")) ? String(params.slipMonth) : new Date().toISOString().slice(0, 7);
+  const slipTutor = tutorBankProfiles.find((t) => t.id === slipTutorUid) ?? null;
+  const slipEntries = remunerationList.filter((r) => {
+    if (String(r.tutorUid ?? "") !== slipTutorUid) return false;
+    const rawDate = r.date ?? r.createdAt;
+    const d = rawDate && typeof rawDate === "object" && "toDate" in rawDate && typeof rawDate.toDate === "function"
+      ? (rawDate.toDate() as Date)
+      : rawDate ? new Date(String(rawDate)) : null;
+    if (!d || Number.isNaN(d.getTime())) return false;
+    return d.toISOString().slice(0, 7) === slipMonth;
+  });
+  const slipTotalClasses = slipEntries.length;
+  const slipTotalSalary = slipEntries.reduce((sum, r) => sum + Number(r.amountInr ?? 0), 0);
+  const slipReceived = slipEntries.filter((r) => r.status === "received").reduce((sum, r) => sum + Number(r.amountInr ?? 0), 0);
+  const slipPending = slipTotalSalary - slipReceived;
+  const taqreerReports = ((taqreerReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[]);
+
+  const filterScope = ["all", "course", "student", "tutor"].includes(String(params.scope ?? "")) ? String(params.scope) : "all";
+  const filterPeriod = ["all", "day", "week", "month", "date"].includes(String(params.period ?? "")) ? String(params.period) : "all";
+  const filterDate = String(params.date ?? "").trim();
+  const filterCourseId = String(params.courseId ?? "").trim();
+  const filterStudentUid = String(params.studentUid ?? "").trim();
+  const filterTutorUid = String(params.tutorUid ?? "").trim();
+
+  const matchesPeriod = (ms: number | null) => {
+    if (filterPeriod === "all") return true;
+    if (ms === null) return false;
+    const now = Date.now();
+    if (filterPeriod === "day") {
+      const d = new Date(ms);
+      const t = new Date(now);
+      return d.toDateString() === t.toDateString();
+    }
+    if (filterPeriod === "week") return ms >= now - 7 * 86400000;
+    if (filterPeriod === "month") return ms >= now - 30 * 86400000;
+    if (filterPeriod === "date" && /^\d{4}-\d{2}-\d{2}$/.test(filterDate)) {
+      const iso = new Date(ms + 5.5 * 3600000).toISOString().slice(0, 10);
+      return iso === filterDate;
+    }
+    return true;
+  };
   const nowMs = Date.now();
   const toMs = (value: unknown) => {
     const d = value && typeof value === "object" && "toDate" in value && typeof value.toDate === "function"
@@ -251,9 +318,19 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
       : value instanceof Date ? value : value ? new Date(String(value)) : null;
     return d && !Number.isNaN(d.getTime()) ? d.getTime() : null;
   };
-  const liveClassReports = (liveClassReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow);
-  const mentorSessionReports = (mentorSessionReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow);
-  const scheduledLiveAnnouncements = announcements.filter((item) => item.kind === "live_class");
+  const liveClassReports = (liveClassReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow)
+    .filter((c) => matchesPeriod(toMs(c.endedAt ?? c.startedAt)))
+    .filter((c) => filterScope !== "course" || !filterCourseId || String(c.courseId ?? "") === filterCourseId)
+    .filter((c) => filterScope !== "tutor" || !filterTutorUid || String(c.tutorUid ?? "") === filterTutorUid);
+  const mentorSessionReports = (mentorSessionReportRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() }) as ManagerDataRow)
+    .filter((s) => matchesPeriod(toMs(s.startsAt)))
+    .filter((s) => filterScope !== "student" || !filterStudentUid || String(s.studentUid ?? "") === filterStudentUid);
+  const filteredTaqreer = taqreerReports
+    .filter((t) => matchesPeriod(toMs(t.createdAt)))
+    .filter((t) => filterScope !== "course" || !filterCourseId || String(t.courseId ?? "") === filterCourseId)
+    .filter((t) => filterScope !== "student" || !filterStudentUid || String(t.studentUid ?? "") === filterStudentUid)
+    .filter((t) => filterScope !== "tutor" || !filterTutorUid || String(t.tutorUid ?? "") === filterTutorUid);
+  const scheduledLiveAnnouncements = announcements.filter((item) => item.kind === "live_class" && matchesPeriod(toMs(item.startsAt)));
 
   const reportTaken = [
     ...liveClassReports.filter((c) => c.status === "ended").map((c) => ({
@@ -359,23 +436,142 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
       <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Joined {dateText(enrollment.enrolledAt)}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <form action={setEnrollmentStateAction} className="manager-inline-action"><input type="hidden" name="enrollmentId" value={enrollment.id} /><select name="state" defaultValue={enrollment.state} aria-label="Enrollment status"><option value="active">Active</option><option value="completed">Completed</option><option value="expired">Expired</option></select><button className="button button-outline" type="submit">Update</button></form>}</article>) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
     </section>}
     {currentTab === "reports" && <section className="manager-section">
-      <div className="manager-section-heading"><div><span className="eyebrow">Academic &amp; class reports</span><h2>Taken, pending &amp; missed classes</h2></div><p>Live overview of completed classes, active rooms, upcoming sessions, and missed classes.</p></div>
+      <div className="manager-section-heading"><div><span className="eyebrow">Academic &amp; class reports</span><h2>All, Class, Student &amp; Date Reports</h2></div></div>
+      <form method="GET" action="/portal/manager" className="manager-announcement-form">
+        <input type="hidden" name="tab" value="reports" />
+        <div className="manager-form-grid">
+          <label>Report Scope
+            <select name="scope" defaultValue={filterScope}>
+              <option value="all">All Reports</option>
+              <option value="course">Each / Single Class (Course)</option>
+              <option value="student">Each / Single Student</option>
+              <option value="tutor">Each / Single Tutor</option>
+            </select>
+          </label>
+          <label>Time Period
+            <select name="period" defaultValue={filterPeriod}>
+              <option value="all">All Time</option>
+              <option value="day">1 Day (Today)</option>
+              <option value="week">1 Week (Last 7 Days)</option>
+              <option value="month">1 Month (Last 30 Days)</option>
+              <option value="date">Specific Date</option>
+            </select>
+          </label>
+          <label>Specific Date (when Period = Specific Date)<input type="date" name="date" defaultValue={filterDate} /></label>
+          <label>Class / Course (optional)
+            <select name="courseId" defaultValue={filterCourseId}>
+              <option value="">All Courses</option>
+              {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+            </select>
+          </label>
+          <label>Student (optional)
+            <select name="studentUid" defaultValue={filterStudentUid}>
+              <option value="">All Students</option>
+              {mentorStudents.map((s) => <option key={s.id} value={s.id}>{String(s.displayName ?? "Student")}</option>)}
+            </select>
+          </label>
+          <label>Tutor (optional)
+            <select name="tutorUid" defaultValue={filterTutorUid}>
+              <option value="">All Tutors</option>
+              {allTutors.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="manager-inline-action" style={{ marginTop: 12 }}>
+          <button className="button button-primary" type="submit">Generate Report <span aria-hidden="true">→</span></button>
+          <PrintReportButton />
+          <Link className="button button-outline" href="/portal/manager?tab=reports">Reset Filters</Link>
+        </div>
+      </form>
+
       <div className="portal-stats">
         <article><span>Classes taken</span><strong>{reportTaken.length}</strong></article>
         <article><span>Live now</span><strong>{reportLiveNow.length}</strong></article>
         <article><span>Pending / upcoming</span><strong>{reportPending.length}</strong></article>
         <article><span>Missed classes</span><strong>{reportMissed.length}</strong></article>
+        <article><span>Taqreer reports</span><strong>{filteredTaqreer.length}</strong></article>
       </div>
       {reportLiveNow.length > 0 && <>
         <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Active classrooms</span><h3>Live now</h3></div></div>
         <div className="manager-data-list">{reportLiveNow.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.detail} · Started {item.when}</small></div><span className={"state-pill " + (item.status === "live" ? "state-live" : "state-pending")}>{item.status === "live" ? "LIVE" : "PAUSED"}</span>{item.meetingUrl && <a className="button button-outline" href={item.meetingUrl} target="_blank" rel="noreferrer">Open ↗</a>}</article>)}</div>
       </>}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Completed</span><h3>Classes taken ({reportTaken.length})</h3></div></div>
-      <div className="manager-data-list">{reportTaken.length ? reportTaken.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · {item.detail} · {item.when}</small></div><span className="state-pill state-active">Taken</span></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No completed classes yet</h3><p>Ended tutor live classes and completed mentor sessions will appear here.</p></div></div>}</div>
+      <div className="manager-data-list">{reportTaken.length ? reportTaken.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · {item.detail} · {item.when}</small></div><span className="state-pill state-active">Taken</span></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No completed classes in this filter</h3><p>Ended tutor live classes and completed mentor sessions will appear here.</p></div></div>}</div>
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Upcoming</span><h3>Pending classes ({reportPending.length})</h3></div></div>
       <div className="manager-data-list">{reportPending.length ? reportPending.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · Scheduled for {item.when}</small></div><span className="state-pill state-pending">Pending</span></article>) : <div className="empty-catalog"><div className="empty-symbol">◷</div><div><h3>No pending classes</h3><p>Upcoming scheduled classes will appear here.</p></div></div>}</div>
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Follow-up needed</span><h3>Missed classes ({reportMissed.length})</h3></div></div>
       <div className="manager-data-list">{reportMissed.length ? reportMissed.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{item.title}</strong><small>{item.kind} · Was scheduled for {item.when}</small></div><span className="state-pill state-rejected">Missed</span></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No missed classes</h3><p>Scheduled classes whose start time passed without completion will appear here.</p></div></div>}</div>
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Weekly student assessments</span><h3>Taqreer reports ({filteredTaqreer.length})</h3></div></div>
+      <div className="manager-data-list">{filteredTaqreer.length ? filteredTaqreer.map((item) => <article className="manager-data-row" key={item.id}><div><strong>{String(item.studentName ?? "Student")} · {String(item.courseTitle ?? "Course")}</strong><small>Tutor: {String(item.tutorName ?? "Tutor")} · Attendance: {String(item.attendance ?? "Present")} · Portions: {String(item.portionsCovered ?? "—")} {item.remarks ? "· Remarks: " + String(item.remarks) : ""} · {dateText(item.createdAt, { dateStyle: "medium", timeStyle: "short" })}</small></div><span className="state-pill state-active">{String(item.attendance ?? "Present")}</span></article>) : <div className="empty-catalog"><div className="empty-symbol">▤</div><div><h3>No Taqreer reports in this filter</h3><p>Weekly student assessment reports submitted by tutors will appear here.</p></div></div>}</div>
+    </section>}
+    {currentTab === "payouts" && <section className="manager-section">
+      <div className="manager-section-heading no-print"><div><span className="eyebrow">Tutor remuneration &amp; bank details</span><h2>Tutor Bank Details &amp; Mukafa&apos;ah</h2></div><p>View tutor bank accounts submitted from their profile and record salary / Mukafa&apos;ah payouts.</p></div>
+      <div className="manager-section-heading manager-subheading no-print"><div><span className="eyebrow">Submitted accounts</span><h3>Tutor Bank Details</h3></div></div>
+      <div className="manager-data-list no-print">{tutorBankProfiles.length ? tutorBankProfiles.map((tutor) => {
+        const bank = (tutor.bankDetails ?? {}) as { accountHolder?: string; accountNumber?: string; bankName?: string; ifscCode?: string };
+        const hasBank = Boolean(bank.accountNumber);
+        return <article className="manager-data-row" key={tutor.id}>
+          <div>
+            <strong>{String(tutor.displayName ?? "Tutor")} ({String(tutor.email ?? "—")})</strong>
+            {hasBank ? <small>Holder: {bank.accountHolder} · A/C: {bank.accountNumber} · Bank: {bank.bankName} · IFSC: {bank.ifscCode}{tutor.phone ? " · Phone: " + String(tutor.phone) : ""}</small>
+              : <small>Bank details not submitted by tutor yet.</small>}
+          </div>
+          <span className={"state-pill " + (hasBank ? "state-active" : "state-pending")}>{hasBank ? "Bank Ready" : "Pending"}</span>
+        </article>;
+      }) : <div className="empty-catalog"><div className="empty-symbol">◈</div><div><h3>No tutors found</h3><p>Approved tutors will appear here.</p></div></div>}</div>
+
+      <div className="manager-section-heading manager-subheading no-print"><div><span className="eyebrow">Send or schedule payout</span><h3>Add Mukafa&apos;ah / Salary Entry</h3></div></div>
+      <form action={createTutorRemunerationAction} className="manager-announcement-form no-print">
+        <div className="manager-form-grid">
+          <label>Tutor<select name="tutorUid" required defaultValue=""><option value="" disabled>Choose a tutor</option>{allTutors.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.email})</option>)}</select></label>
+          <label>Course (optional)<select name="courseId" defaultValue=""><option value="">General / All Courses</option>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></label>
+          <label>Student (optional)<select name="studentUid" defaultValue=""><option value="">General</option>{mentorStudents.map((s) => <option key={s.id} value={s.id}>{String(s.displayName ?? "Student")}</option>)}</select></label>
+          <label>Amount (INR ₹)<input name="amountInr" type="number" min="1" max="1000000" step="1" required placeholder="e.g. 1500" /></label>
+          <label>Date<input name="date" type="date" /></label>
+          <label>Status<select name="status" defaultValue="pending"><option value="pending">Pending</option><option value="received">Received (Paid)</option></select></label>
+        </div>
+        <button className="button button-primary" type="submit" style={{ marginTop: 12 }}>Save Mukafa&apos;ah Entry <span aria-hidden="true">→</span></button>
+      </form>
+
+      <div className="manager-section-heading manager-subheading no-print"><div><span className="eyebrow">Monthly salary slip</span><h3>Download Tutor Mukafa&apos;ah Slip</h3></div><p>Generate and download a tutor&apos;s monthly slip before salary date to confirm on WhatsApp.</p></div>
+      <form method="GET" action="/portal/manager" className="manager-announcement-form no-print">
+        <input type="hidden" name="tab" value="payouts" />
+        <div className="manager-form-grid">
+          <label>Select Tutor<select name="tutorUid" defaultValue={slipTutorUid}>{allTutors.map((t) => <option key={t.id} value={t.id}>{t.name} ({t.email})</option>)}</select></label>
+          <label>Select Month<input type="month" name="slipMonth" defaultValue={slipMonth} /></label>
+        </div>
+        <div className="manager-inline-action" style={{ marginTop: 12 }}>
+          <button className="button button-primary" type="submit">Load Monthly Slip <span aria-hidden="true">→</span></button>
+          <PrintReportButton />
+        </div>
+      </form>
+      {slipTutor && <div className="manager-data-list printable-slip" style={{ marginBottom: 20 }}>
+        <div className="manager-section-heading"><div><span className="eyebrow">Monthly Mukafa&apos;ah Slip · {slipMonth}</span><h3>{String(slipTutor.displayName ?? "Tutor")} ({String(slipTutor.email ?? "—")})</h3></div></div>
+        <article className="manager-data-row">
+          <div>
+            <strong>Summary · {slipMonth}</strong>
+            <small>Total Classes Taken: <strong>{slipTotalClasses}</strong> · Total Salary: <strong>₹{slipTotalSalary}</strong> (Received: ₹{slipReceived} · Pending: ₹{slipPending})</small>
+          </div>
+          <span className="state-pill state-active">{slipTotalClasses} classes · ₹{slipTotalSalary}</span>
+        </article>
+        {slipEntries.map((row, idx) => <article className="manager-data-row" key={"slip-" + row.id}>
+          <div>
+            <strong>{idx + 1}. {String(row.courseTitle ?? "Class")} · ₹{Number(row.amountInr ?? 0)}</strong>
+            <small>Student: {String(row.studentName ?? "General")} · Date: {dateText(row.date ?? row.createdAt)}</small>
+          </div>
+          <span className={"state-pill " + (row.status === "received" ? "state-active" : "state-pending")}>{row.status === "received" ? "Received" : "Pending"}</span>
+        </article>)}
+      </div>}
+
+      <div className="manager-section-heading manager-subheading no-print"><div><span className="eyebrow">Payout history</span><h3>Mukafa&apos;ah Entries ({remunerationList.length})</h3></div></div>
+      <div className="manager-data-list no-print">{remunerationList.length ? remunerationList.map((row) => <article className="manager-data-row" key={row.id}>
+        <div>
+          <strong>{String(row.tutorName ?? "Tutor")} · ₹{Number(row.amountInr ?? 0)}</strong>
+          <small>{String(row.courseTitle ?? "Course")} · Student: {String(row.studentName ?? "General")} · {dateText(row.date ?? row.createdAt)}</small>
+        </div>
+        <span className={"state-pill " + (row.status === "received" ? "state-active" : "state-pending")}>{row.status === "received" ? "Received" : "Pending"}</span>
+        {row.status !== "received" && <form action={markRemunerationReceivedAction}><input type="hidden" name="remunerationId" value={row.id} /><button className="button button-outline" type="submit">Mark Received</button></form>}
+      </article>) : <div className="empty-catalog"><div className="empty-symbol">₹</div><div><h3>No Mukafa&apos;ah entries yet</h3><p>Add a salary/remuneration entry above to send it to the tutor&apos;s Mukafa&apos;ah tab.</p></div></div>}</div>
     </section>}
     {currentTab === "applications" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Educator onboarding</span><h2>Tutor &amp; mentor approvals</h2></div><p>Approve only accounts with a verified academy application.</p></div>
@@ -399,7 +595,7 @@ export default async function ManagerPortalPage({ searchParams }: { searchParams
       <div className="manager-announcement-list">{announcements.map((item) => <article className="manager-announcement-card" key={item.id}><div><span className="eyebrow">{item.kind === "live_class" ? "Live class" : "Announcement"} · {item.isPublished ? "Published" : "Draft"}</span><h3>{String(item.title ?? "")}</h3><p>{String(item.body ?? "")}</p>{item.startsAt && <small>{dateText(item.startsAt, { dateStyle: "medium", timeStyle: "short" })}</small>}{item.meetingUrl && <a href={String(item.meetingUrl)} target="_blank" rel="noreferrer" className="text-link">Open meeting link <span aria-hidden="true">↗</span></a>}</div><form action={setAnnouncementPublishedAction}><input type="hidden" name="announcementId" value={item.id} /><input type="hidden" name="isPublished" value={String(!item.isPublished)} /><button className="button button-outline" type="submit">{item.isPublished ? "Unpublish" : "Publish"}</button></form></article>)}</div>
     </section>}
     </main>
-    <nav className="manager-mobile-nav" aria-label="Manager sections">{allowedTabs.map((tab) => <Link key={tab.id} href={tabHref(tab.id)} className={currentTab === tab.id ? "active" : ""} aria-current={currentTab === tab.id ? "page" : undefined}><span aria-hidden="true">{tab.icon}</span><small>{tab.id === "enrollments" ? "Students" : tab.id === "applications" ? "Approvals" : tab.id === "announcements" ? "Updates" : tab.id === "payments" ? "Payments" : tab.id === "materials" ? "Media" : tab.id === "reports" ? "Reports" : "Courses"}</small></Link>)}</nav>
+    <nav className="manager-mobile-nav" aria-label="Manager sections">{allowedTabs.map((tab) => <Link key={tab.id} href={tabHref(tab.id)} className={currentTab === tab.id ? "active" : ""} aria-current={currentTab === tab.id ? "page" : undefined}><span aria-hidden="true">{tab.icon}</span><small>{tab.id === "enrollments" ? "Students" : tab.id === "applications" ? "Approvals" : tab.id === "announcements" ? "Updates" : tab.id === "payments" ? "Payments" : tab.id === "materials" ? "Media" : tab.id === "reports" ? "Reports" : tab.id === "payouts" ? "Bank" : "Courses"}</small></Link>)}</nav>
     </div>
   </div></section>;
 }

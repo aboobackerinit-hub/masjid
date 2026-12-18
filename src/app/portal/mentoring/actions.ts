@@ -135,7 +135,8 @@ export async function startMentorTutorLiveClassAction(formData: FormData) {
   if (!allowed) redirect("/portal/mentoring?error=live");
 
   const courseTitle = String(course.title ?? "Live Class");
-  const meetingUrl = customUrl || `https://meet.jit.si/masjid-academy-${courseId.slice(0, 10)}-${randomUUID().slice(0, 6)}`;
+  const jitsiDomain = (process.env.JITSI_DOMAIN || "meet.ffmuc.net").replace(/^https?:\/\//i, "").replace(/\/.*$/, "");
+  const meetingUrl = customUrl || `https://${jitsiDomain}/masjid-academy-${courseId.slice(0, 10)}-${randomUUID().slice(0, 6)}`;
   await db.collection("liveClasses").add({
     courseId,
     courseTitle,

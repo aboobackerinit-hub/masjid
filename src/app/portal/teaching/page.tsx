@@ -38,10 +38,10 @@ function formatTimestamp(value: unknown) {
     : "Just now";
 }
 
-export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ tab?: string; error?: string; submitted?: string; lesson?: string; live?: string; saved?: string }> }) {
+export default async function TeachingPage({ searchParams }: { searchParams: Promise<{ tab?: string; courseId?: string; section?: string; error?: string; submitted?: string; lesson?: string; live?: string; saved?: string }> }) {
   if (!isFirebaseAdminConfigured()) redirect("/portal");
   const params = await searchParams;
-  const activeTab = ["dashboard", "majlis", "taqreer", "mukafaah", "profile"].includes(String(params.tab ?? ""))
+  const activeTab = ["dashboard", "majlis", "taqreer", "mukafaah", "profile", "course"].includes(String(params.tab ?? ""))
     ? String(params.tab)
     : params.saved === "taqreer" || params.error === "taqreer"
       ? "taqreer"
@@ -50,18 +50,35 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
         : params.live === "started" || params.live === "ended"
           ? "majlis"
           : "dashboard";
+  const selectedCourseId = String(params.courseId ?? "").trim();
+  const courseSection = ["students", "videos", "kithaab", "board"].includes(String(params.section ?? "")) ? String(params.section) : "";
   const identity = await getFirebaseIdentity();
   if (!identity) redirect("/login?role=tutor&next=%2Fportal%2Fteaching");
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
-  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap] = await Promise.all([
+  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap, majlisSnap] = await Promise.all([
     isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
     isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
     db.collection("enrollments").limit(500).get(),
     db.collection("profiles").doc(identity.uid).get(),
     isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
+    db.collection("announcements").where("kind", "==", "live_class").limit(50).get(),
   ]);
+  const majlisMeetings = majlisSnap.docs
+    .filter((doc) => doc.data().isPublished === true)
+    .map((doc, idx) => {
+      const d = doc.data();
+      const dt = d.startsAt && typeof d.startsAt.toDate === "function" ? (d.startsAt.toDate() as Date) : null;
+      return {
+        id: doc.id,
+        sl: idx + 1,
+        title: String(d.title ?? "Majlis Meeting"),
+        date: dt ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium" }).format(dt) : "—",
+        time: dt ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", timeStyle: "short" }).format(dt) : "—",
+        meetingUrl: d.meetingUrl ? String(d.meetingUrl) : null,
+      };
+    });
   const tutorProfile = tutorProfileDoc.data() ?? {};
   const bankDetails = (tutorProfile.bankDetails ?? {}) as { accountHolder?: string; accountNumber?: string; bankName?: string; ifscCode?: string };
   const bankLocked = Boolean(tutorProfile.bankDetailsSubmitted) && !isSuperAdmin;
@@ -210,6 +227,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                   <span>{course.modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span>
                 </div>
                 <div className="tutor-grid-actions">
+                  <Link className="button button-outline" href={"/portal/teaching?tab=course&courseId=" + course.id}>Open</Link>
                   <form action={startLiveClassAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary" type="submit">Start Live <span aria-hidden="true">◉</span></button></form>
                 </div>
               </div>
@@ -220,22 +238,99 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           </tbody></table></div>}
         </section>}
 
-        {activeTab === "majlis" && <section className="live-control-panel" id="live-classes">
-          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Majlis</span><h2>Start a live class</h2></div></div>
-          <form action={startLiveClassAction} className="mentor-session-form">
-            <div className="manager-form-grid">
-              <label>Course
-                <select name="courseId" defaultValue={courses[0]?.id ?? ""}>
-                  {courses.length === 0 && <option value="">General academy live session</option>}
-                  {courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.state})</option>)}
-                </select>
-              </label>
-              <label>Session title (optional)<input name="title" maxLength={140} placeholder="e.g. Tajwid Practice · Live Session" /></label>
-              <label className="manager-form-wide">Meeting link (optional — leave blank to auto-create an instant classroom link)<input name="meetingUrl" type="url" maxLength={1000} placeholder="https://meet.jit.si/... or Google Meet / Zoom link" /></label>
+        {activeTab === "course" && (() => {
+          const activeCourse = courses.find((c) => c.id === selectedCourseId) ?? courses[0];
+          if (!activeCourse) {
+            return <section className="tutor-dash-section"><div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>Course not found</h3><p>Return to Dashboard to pick an assigned course.</p></div><Link className="button button-primary" href="/portal/teaching?tab=dashboard">Back to Dashboard</Link></div></section>;
+          }
+          const courseStudents = assignedStudents.filter((s) => s.courseId === activeCourse.id);
+          const courseVideos = [
+            ...(activeCourse.introVideoUrl ? [{ id: "intro", title: "Course Intro Video", url: activeCourse.introVideoUrl }] : []),
+            ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.videoUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.videoUrl! }))),
+          ];
+          const courseBooks = [
+            ...(activeCourse.syllabusPdfUrl ? [{ id: "syllabus", title: "Course Syllabus PDF", url: activeCourse.syllabusPdfUrl }] : []),
+            ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.pdfUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.pdfUrl! }))),
+          ];
+          const baseHref = `/portal/teaching?tab=course&courseId=${activeCourse.id}`;
+          return <section className="tutor-dash-section" id="course-workspace">
+            <div className="section-heading portal-section-heading">
+              <div><Link className="back-link" href="/portal/teaching?tab=dashboard">← Back to courses</Link><h2>{activeCourse.title}</h2></div>
+              <form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><button className="button button-primary" type="submit">Start Live <span aria-hidden="true">◉</span></button></form>
             </div>
-            <button className="button button-primary" type="submit">Start live class now <span aria-hidden="true">→</span></button>
-          </form>
+            <div className="tutor-course-hub-grid">
+              <Link className={"tutor-hub-card" + (courseSection === "students" ? " active" : "")} href={`${baseHref}&section=students`}>
+                <span className="tutor-hub-icon" aria-hidden="true">◎</span>
+                <strong>Students</strong>
+                <small>{courseStudents.length} enrolled</small>
+              </Link>
+              <Link className={"tutor-hub-card" + (courseSection === "videos" ? " active" : "")} href={`${baseHref}&section=videos`}>
+                <span className="tutor-hub-icon" aria-hidden="true">▶</span>
+                <strong>Videos</strong>
+                <small>{courseVideos.length} video{courseVideos.length === 1 ? "" : "s"}</small>
+              </Link>
+              <Link className={"tutor-hub-card" + (courseSection === "kithaab" ? " active" : "")} href={`${baseHref}&section=kithaab`}>
+                <span className="tutor-hub-icon" aria-hidden="true">▤</span>
+                <strong>Kithaab</strong>
+                <small>{courseBooks.length} PDF{courseBooks.length === 1 ? "" : "s"}</small>
+              </Link>
+              <Link className={"tutor-hub-card" + (courseSection === "board" ? " active" : "")} href={`${baseHref}&section=board`}>
+                <span className="tutor-hub-icon" aria-hidden="true">✎</span>
+                <strong>Board</strong>
+                <small>Interactive whiteboard</small>
+              </Link>
+            </div>
 
+            {courseSection === "students" && <div className="tutor-dash-section">
+              <div className="tutor-table-wrap">
+                <div className="tutor-table-header"><h3>Individual Students</h3></div>
+                <table className="tutor-table"><thead><tr><th>Sl No</th><th>Student</th><th>Class Type</th><th>Action</th></tr></thead><tbody>
+                  {courseStudents.length ? courseStudents.map((s, idx) => <tr key={s.enrollmentId}>
+                    <td>{idx + 1}</td>
+                    <td><strong>{s.studentName}</strong><br /><small>{s.studentEmail || "—"}</small></td>
+                    <td><span className={"state-pill state-" + s.state}>Individual</span></td>
+                    <td><form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><input type="hidden" name="title" value={`${activeCourse.title} · ${s.studentName}`} /><button className="button button-primary button-xs" type="submit">Start Class</button></form></td>
+                  </tr>) : <tr><td colSpan={4} style={{ textAlign: "center", padding: "20px" }}>No individual students enrolled yet.</td></tr>}
+                </tbody></table>
+              </div>
+              <div className="tutor-table-wrap">
+                <div className="tutor-table-header"><h3>Assigned Groups</h3></div>
+                <table className="tutor-table"><thead><tr><th>Sl No</th><th>Group Name</th><th>Active Students</th><th>Action</th></tr></thead><tbody>
+                  <tr>
+                    <td>1</td>
+                    <td><strong>{activeCourse.title} · Batch 1</strong></td>
+                    <td>{courseStudents.length ? `${courseStudents.length} active` : "None"}</td>
+                    <td><form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><input type="hidden" name="title" value={`${activeCourse.title} · Group Class`} /><button className="button button-primary button-xs" type="submit">Join Group Class</button></form></td>
+                  </tr>
+                </tbody></table>
+              </div>
+            </div>}
+
+            {courseSection === "videos" && (courseVideos.length ? <div className="manager-data-list">{courseVideos.map((v) => <article className="manager-data-row" key={v.id}><div><strong>{v.title}</strong><small>{v.url}</small></div><a className="button button-primary" href={v.url} target="_blank" rel="noreferrer">Watch Video ↗</a></article>)}</div> : <div className="empty-catalog"><div className="empty-symbol">▶</div><div><h3>No videos added yet</h3><p>Videos added by the manager to {activeCourse.title} will appear here.</p></div></div>)}
+
+            {courseSection === "kithaab" && (courseBooks.length ? <div className="manager-data-list">{courseBooks.map((b) => <article className="manager-data-row" key={b.id}><div><strong>{b.title}</strong><small>{b.url}</small></div><a className="button button-primary" href={b.url} target="_blank" rel="noreferrer">Open Kithaab PDF ↗</a></article>)}</div> : <div className="empty-catalog"><div className="empty-symbol">▤</div><div><h3>No Kithaab / PDFs added yet</h3><p>Books and PDFs added by the manager to {activeCourse.title} will appear here.</p></div></div>)}
+
+            {courseSection === "board" && <div className="empty-catalog">
+              <div className="empty-symbol" aria-hidden="true">✎</div>
+              <div><h3>Teaching Whiteboard</h3><p>Open the interactive digital board for {activeCourse.title} during your live class.</p></div>
+              <a className="button button-primary" href="https://excalidraw.com" target="_blank" rel="noreferrer">Open Whiteboard ↗</a>
+            </div>}
+          </section>;
+        })()}
+
+        {activeTab === "majlis" && <section className="tutor-dash-section" id="live-classes">
+          <div className="section-heading portal-section-heading"><div><span className="eyebrow">Monthly Meetings</span><h2>Majlis</h2></div></div>
+          <div className="tutor-table-wrap">
+            <table className="tutor-table"><thead><tr><th>Sl No</th><th>Meeting Title</th><th>Date</th><th>Time</th><th>Action</th></tr></thead><tbody>
+              {majlisMeetings.length ? majlisMeetings.map((m) => <tr key={m.id}>
+                <td>{m.sl}</td>
+                <td><strong>{m.title}</strong></td>
+                <td>{m.date}</td>
+                <td>{m.time}</td>
+                <td>{m.meetingUrl ? <a className="button button-primary button-xs" href={m.meetingUrl} target="_blank" rel="noreferrer">Join Majlis ↗</a> : <span className="portal-subtle-copy">Link pending</span>}</td>
+              </tr>) : <tr><td colSpan={5} style={{ textAlign: "center", padding: "20px" }}>No Majlis meetings scheduled yet.</td></tr>}
+            </tbody></table>
+          </div>
           {activeLiveClasses.length > 0 && <div className="live-class-list">
             {activeLiveClasses.map((item) => <article className="live-class-card" key={item.id}>
               <div>
@@ -245,7 +340,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                 {item.mentorNote && <p className="mentor-session-notes">Mentor note: {item.mentorNote}</p>}
               </div>
               <div className="manager-inline-action">
-                {item.status === "live" && item.meetingUrl && <a className="button button-primary" href={item.meetingUrl} target="_blank" rel="noreferrer">Open live classroom <span aria-hidden="true">↗</span></a>}
+                {item.status === "live" && <Link className="button button-primary" href={`/portal/classroom/${item.id}`}>Open live classroom <span aria-hidden="true">→</span></Link>}
                 <form action={endLiveClassAction}><input type="hidden" name="liveClassId" value={item.id} /><button className="button button-outline" type="submit">End class</button></form>
               </div>
             </article>)}
@@ -301,7 +396,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
             </article>
             <article className="tutor-bank-card">
               <h3>Bank Details</h3>
-              {bankLocked && <div className="tutor-info-banner">Bank details have already been submitted. Contact admin to update.</div>}
+              {bankLocked
+                ? <div className="tutor-info-banner">Bank details have already been submitted and cannot be updated.</div>
+                : <div className="tutor-info-banner">Important: Once you submit your bank details, they cannot be updated later. Please verify carefully before saving.</div>}
               <form action={saveTutorBankDetailsAction} className="mentor-session-form">
                 <div className="manager-form-grid">
                   <label>Account Holder Name<input name="accountHolder" required minLength={2} maxLength={120} defaultValue={bankDetails.accountHolder ?? ""} disabled={bankLocked} placeholder="Full name as in bank" /></label>

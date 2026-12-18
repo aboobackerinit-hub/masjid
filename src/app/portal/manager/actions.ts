@@ -493,3 +493,63 @@ export async function assignTutorMentorAction(formData: FormData) {
   }
   redirect("/portal/manager?tab=enrollments&saved=mentor");
 }
+
+
+export async function createTutorRemunerationAction(formData: FormData) {
+  try {
+    const identity = await requireWorkspaceAccess("payments.refund");
+    const tutorUid = String(formData.get("tutorUid") ?? "").trim();
+    const courseId = String(formData.get("courseId") ?? "").trim();
+    const studentUid = String(formData.get("studentUid") ?? "").trim();
+    const amountInr = Number(formData.get("amountInr") ?? "0");
+    const status = String(formData.get("status") ?? "pending");
+    const dateStr = String(formData.get("date") ?? "").trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(tutorUid) || !Number.isFinite(amountInr) || amountInr <= 0 || amountInr > 1000000 || !["pending", "received"].includes(status)) {
+      throw new Error("invalid");
+    }
+    const { db } = getFirebaseAdmin();
+    const [tutorDoc, courseDoc, studentDoc] = await Promise.all([
+      db.collection("profiles").doc(tutorUid).get(),
+      courseId ? db.collection("courses").doc(courseId).get() : Promise.resolve(null),
+      studentUid ? db.collection("profiles").doc(studentUid).get() : Promise.resolve(null),
+    ]);
+    if (!tutorDoc.exists) throw new Error("missing-tutor");
+    const dateVal = dateStr ? new Date(dateStr + "T12:00:00+05:30") : new Date();
+    await db.collection("tutorRemunerations").add({
+      tutorUid,
+      tutorName: String(tutorDoc.data()?.displayName ?? "Tutor"),
+      courseId: courseId || null,
+      courseTitle: courseDoc?.exists ? String(courseDoc.data()?.title ?? "Academy Class") : "Academy Class",
+      studentUid: studentUid || null,
+      studentName: studentDoc?.exists ? String(studentDoc.data()?.displayName ?? "General") : "General",
+      amountInr,
+      status,
+      date: Timestamp.fromDate(Number.isNaN(dateVal.getTime()) ? new Date() : dateVal),
+      createdBy: identity.uid,
+      createdAt: FieldValue.serverTimestamp(),
+    });
+    revalidatePath("/portal/manager");
+    revalidatePath("/portal/teaching");
+  } catch {
+    redirect("/portal/manager?tab=payouts&error=payout");
+  }
+  redirect("/portal/manager?tab=payouts&saved=payout");
+}
+
+export async function markRemunerationReceivedAction(formData: FormData) {
+  try {
+    await requireWorkspaceAccess("payments.refund");
+    const remunerationId = String(formData.get("remunerationId") ?? "").trim();
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(remunerationId)) throw new Error("invalid");
+    const { db } = getFirebaseAdmin();
+    await db.collection("tutorRemunerations").doc(remunerationId).update({
+      status: "received",
+      paidAt: FieldValue.serverTimestamp(),
+    });
+    revalidatePath("/portal/manager");
+    revalidatePath("/portal/teaching");
+  } catch {
+    redirect("/portal/manager?tab=payouts&error=payout");
+  }
+  redirect("/portal/manager?tab=payouts&saved=payout");
+}
