@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
+import { ClassroomTracker } from "@/components/classroom-tracker";
 import { JitsiClassroom } from "@/components/jitsi-classroom";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
@@ -72,8 +73,8 @@ export default async function ClassroomPage({ params }: { params: Promise<{ id: 
             <h1 style={{ marginTop: 8 }}>{String(data.title ?? "Live Class")}</h1>
             <p>Signed in as <strong>{identity.displayName}</strong> ({identity.role.replaceAll("_", " ")})</p>
           </div>
-          {meetingUrl && <a className="button button-outline" href={isCustomExternal ? meetingUrl : `https://${domain}/${roomName}`} target="_blank" rel="noreferrer">Open in new tab ↗</a>}
         </div>
+        <ClassroomTracker liveClassId={id} />
         {isCustomExternal ? (
           <div className="empty-catalog">
             <div className="empty-symbol" aria-hidden="true">◉</div>
@@ -82,11 +83,13 @@ export default async function ClassroomPage({ params }: { params: Promise<{ id: 
           </div>
         ) : (
           <JitsiClassroom
+            liveClassId={id}
             domain={domain}
             roomName={roomName}
             displayName={identity.displayName}
             email={identity.email ?? ""}
             title={String(data.title ?? "Live Class")}
+            backHref={backHref}
           />
         )}
       </div>

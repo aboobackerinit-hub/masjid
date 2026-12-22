@@ -1122,7 +1122,23 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .editorial-page .editorial-callout a.button-primary:hover,
 .editorial-page .about-cta a.button-primary:hover { color: #ffffff !important; background: #116d3d !important; }
 
+body:has(.tutor-dash-page) .site-header .header-actions { display: none !important; }
+.portal-page,
+.course-detail-page,
 .tutor-dash-page { background: #f4fbf6 !important; color: #123b28 !important; }
+.course-detail-page .detail-art { border-color: #dce9de !important; background: linear-gradient(145deg, #edf6ee, #d8ebdc) !important; }
+.course-detail-page .detail-art::before { border-color: #b8d2bd !important; }
+.course-detail-page .detail-art::after { border-color: rgb(92 142 104 / 48%) !important; background: rgb(255 255 255 / 24%) !important; }
+.course-detail-page .detail-art-letter { color: #3c7550 !important; }
+.course-detail-page .detail-art-tag { color: #597662 !important; background: rgb(255 255 255 / 85%) !important; }
+.course-detail-page .enroll-card,
+.course-detail-page .course-media-box,
+.course-detail-page .lesson-media-list li,
+.course-detail-page .inline-empty,
+.portal-page .portal-stats article,
+.portal-page .course-card,
+.portal-page .portal-announcement-grid article,
+.portal-page .empty-catalog,
 .tutor-dash-page .portal-stats article,
 .tutor-dash-page .tutor-sidebar,
 .tutor-dash-page .tutor-grid-card,
@@ -1131,11 +1147,34 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .tutor-dash-page .mentor-session-form,
 .tutor-dash-page .course-creation-panel,
 .tutor-dash-page .empty-catalog { background: #ffffff !important; border-color: #dcebe0 !important; color: #123b28 !important; }
+.portal-page .live-class-card,
+.course-detail-page .live-class-card,
+.tutor-dash-page .live-class-card { background: linear-gradient(95deg, rgb(255 255 255 / 95%) 0%, rgb(244 251 246 / 84%) 52%, rgb(232 245 236 / 45%) 100%), url("/images/live-banner.jpg") center / cover no-repeat !important; border: 1px solid #b8dec2 !important; color: #123b28 !important; min-height: 110px; box-shadow: 0 12px 30px rgb(22 131 74 / 10%) !important; }
+.portal-page .live-class-card .state-live,
+.course-detail-page .live-class-card .state-live,
+.tutor-dash-page .live-class-card .state-live { background: #16834a !important; color: #ffffff !important; }
+.course-detail-page .module-symbol { background: #e8f4ea !important; color: #16834a !important; }
+.course-detail-page .curriculum-list,
+.course-detail-page .module-row,
+.course-detail-page .enroll-divider { border-color: #dcebe0 !important; }
 .tutor-dash-page .tutor-module { background: #f7fcf8 !important; border-color: #dcebe0 !important; }
+.portal-page h1, .portal-page h2, .portal-page h3, .portal-page strong,
+.course-detail-page h1, .course-detail-page h2, .course-detail-page h3, .course-detail-page strong, .course-detail-page .enroll-price,
 .tutor-dash-page h1, .tutor-dash-page h2, .tutor-dash-page h3, .tutor-dash-page strong, .tutor-dash-page td { color: #123b28 !important; }
+.course-detail-page .course-detail-subtitle { color: #16834a !important; }
+.portal-page .portal-welcome h2, .portal-page .portal-welcome p, .portal-page .portal-welcome .eyebrow { color: #ffffff !important; }
+.portal-page p, .portal-page small, .portal-page span,
+.course-detail-page p, .course-detail-page small, .course-detail-page span, .course-detail-page li, .course-detail-page .back-link,
 .tutor-dash-page p, .tutor-dash-page small, .tutor-dash-page span, .tutor-dash-page label { color: #4c6657 !important; }
-.tutor-dash-page input, .tutor-dash-page select, .tutor-dash-page textarea { background: #ffffff !important; color: #123b28 !important; border-color: #cfe0d3 !important; }
+.course-detail-page .enroll-benefits span, .course-detail-page .eyebrow { color: #16834a !important; }
+.portal-page .button-primary,
+.course-detail-page .button-primary,
 .tutor-dash-page .button-primary { background: #16834a !important; color: #ffffff !important; }
+.portal-page .button-primary span,
+.course-detail-page .button-primary span,
+.tutor-dash-page .button-primary span { color: #ffffff !important; }
+.portal-page .button-outline,
+.course-detail-page .button-outline,
 .tutor-dash-page .button-outline { background: #ffffff !important; color: #0b5135 !important; border-color: #b8d6c0 !important; }
 .tutor-dash-page .tutor-sidebar nav a:hover,
 .tutor-dash-page .tutor-sidebar nav a.active { background: #e8f5ec !important; color: #0b5135 !important; }
@@ -1149,13 +1188,16 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .tutor-sidebar-user strong { display: block; color: var(--green-ink); font-size: 12px; }
 .tutor-sidebar-user small { display: block; color: var(--muted); font-size: 10px; word-break: break-all; }
 .tutor-sidebar nav { display: flex; flex-direction: column; gap: 4px; }
-.tutor-sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: var(--muted); font-size: 12px; font-weight: 650; transition: background .18s ease, color .18s ease; }
-.tutor-sidebar nav a:hover, .tutor-sidebar nav a.active { color: var(--green-deep); background: var(--green-wash); }
+.tutor-sidebar nav a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; color: #123b28 !important; font-size: 13px; font-weight: 700; transition: background .18s ease, color .18s ease; }
+.tutor-sidebar nav a:hover, .tutor-sidebar nav a.active { color: #0b5135 !important; background: #e8f5ec !important; }
 .tutor-sidebar-footer { padding-top: 10px; border-top: 1px solid var(--line); }
 .tutor-dash-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .tutor-dash-section { display: flex; flex-direction: column; gap: 14px; }
 .tutor-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.tutor-grid-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 26px rgb(20 64 38 / 4%); display: flex; flex-direction: column; }
+.tutor-grid-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 26px rgb(20 64 38 / 4%); display: flex; flex-direction: column; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
+.tutor-grid-card-clickable:hover { transform: translateY(-2px); border-color: #16834a !important; box-shadow: 0 14px 32px rgb(22 131 74 / 12%) !important; }
+.tutor-grid-card-link { display: flex; flex-direction: column; flex: 1; text-decoration: none; color: inherit; }
+.tutor-waiting-pill { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 36px; padding: 0 12px; border: 1px dashed #b8d6c0; border-radius: 7px; color: #4c6657 !important; background: #f4fbf6; font-size: 11px; font-weight: 650; text-align: center; }
 .tutor-grid-card-banner { position: relative; min-height: 112px; display: flex; align-items: flex-start; justify-content: space-between; padding: 14px; background: linear-gradient(135deg, #e7f6ec, #c8ebd4); }
 .tutor-grid-letter { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; color: #fff; background: var(--green); font-family: var(--display); font-size: 20px; font-weight: 800; }
 .tutor-grid-card-body { padding: 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; }

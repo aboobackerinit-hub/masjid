@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { LogoutButton } from "@/components/logout-button";
-import { endLiveClassAction, saveTutorBankDetailsAction, startLiveClassAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
+import { endLiveClassAction, saveTutorBankDetailsAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
 import { formatPrice } from "@/lib/courses";
@@ -80,6 +80,18 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       };
     });
   const tutorProfile = tutorProfileDoc.data() ?? {};
+  let matId = tutorProfile.matId ? String(tutorProfile.matId) : "";
+  if (!matId && identity.role === "tutor") {
+    const allTutorsSnap = await db.collection("profiles").where("role", "==", "tutor").get();
+    const existingIds = allTutorsSnap.docs
+      .map((d) => String(d.data().matId ?? ""))
+      .filter((v) => /^MAT-\d{3}$/.test(v));
+    const nextNum = existingIds.length
+      ? Math.max(...existingIds.map((v) => Number(v.slice(4)))) + 1
+      : 1;
+    matId = `MAT-${String(nextNum).padStart(3, "0")}`;
+    await db.collection("profiles").doc(identity.uid).set({ matId }, { merge: true });
+  }
   const bankDetails = (tutorProfile.bankDetails ?? {}) as { accountHolder?: string; accountNumber?: string; bankName?: string; ifscCode?: string };
   const bankLocked = Boolean(tutorProfile.bankDetailsSubmitted) && !isSuperAdmin;
   const remunerations = remunerationSnap.docs.map((doc, idx) => {
@@ -184,7 +196,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       <aside className="tutor-sidebar">
         <div className="tutor-sidebar-user">
           <span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span>
-          <div><strong>{identity.displayName}</strong><small>{identity.email}</small></div>
+          <div><strong>{identity.displayName}</strong>{matId && <small style={{ fontWeight: 700, color: "#16834a" }}>{matId}</small>}<small>{identity.email}</small></div>
         </div>
         <nav aria-label="Tutor navigation">
           <Link href="/portal/teaching?tab=dashboard" className={activeTab === "dashboard" ? "active" : ""}><span aria-hidden="true">⊞</span> Dashboard</Link>
@@ -214,28 +226,22 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           {courses.length ? <div className="tutor-card-grid">{courses.map((course) => {
             const lessonCount = course.modules.reduce((total, item) => total + item.lessons.length, 0);
             const courseStudents = assignedStudents.filter((student) => student.courseId === course.id);
-            return <article className="tutor-grid-card" key={course.id}>
-              <div className="tutor-grid-card-banner">
-                <span className="tutor-grid-letter">{course.title.charAt(0).toUpperCase()}</span>
-                <span className={"state-pill state-" + course.state}>{course.state.replaceAll("_", " ")}</span>
-              </div>
-              <div className="tutor-grid-card-body">
-                <h3>{course.title}</h3>
-                <p>{course.summary || "Structured lessons and live guidance."}</p>
-                <div className="tutor-grid-meta">
-                  <span>{formatPrice(course.priceInr)}</span>
-                  <span>{course.modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span>
+            return <article className="tutor-grid-card tutor-grid-card-clickable" key={course.id}>
+              <Link href={"/portal/teaching?tab=course&courseId=" + course.id} className="tutor-grid-card-link">
+                <div className="tutor-grid-card-banner">
+                  <span className="tutor-grid-letter">{course.title.charAt(0).toUpperCase()}</span>
                 </div>
-                <div className="tutor-grid-actions">
-                  <Link className="button button-outline" href={"/portal/teaching?tab=course&courseId=" + course.id}>Open</Link>
-                  <form action={startLiveClassAction}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary" type="submit">Start Live <span aria-hidden="true">◉</span></button></form>
+                <div className="tutor-grid-card-body">
+                  <h3>{course.title}</h3>
+                  <p>{course.summary || "Structured lessons and live guidance."}</p>
+                  <div className="tutor-grid-meta">
+                    <span>{formatPrice(course.priceInr)}</span>
+                    <span>{course.modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span>
+                  </div>
                 </div>
-              </div>
+              </Link>
             </article>;
           })}</div> : <div className="empty-catalog"><div className="empty-symbol" aria-hidden="true">✳</div><div><h2>No courses assigned yet</h2><p>Ask the academy manager to assign a course to you.</p></div></div>}
-          {assignedStudents.length > 0 && <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Email</th><th>Course</th><th>Status</th></tr></thead><tbody>
-            {assignedStudents.map((item) => <tr key={item.enrollmentId}><td><strong>{item.studentName}</strong></td><td>{item.studentEmail || "—"}</td><td>{item.courseTitle}</td><td><span className={"state-pill state-" + item.state}>{item.state}</span></td></tr>)}
-          </tbody></table></div>}
         </section>}
 
         {activeTab === "course" && (() => {
@@ -253,12 +259,24 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
             ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.pdfUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.pdfUrl! }))),
           ];
           const baseHref = `/portal/teaching?tab=course&courseId=${activeCourse.id}`;
+          const activeCourseLive = activeLiveClasses.find((live) => live.courseId === activeCourse.id);
+          const sectionLabels: Record<string, string> = {
+            students: "Enrolled Students",
+            videos: "Course Videos",
+            kithaab: "Kithaab & PDFs",
+            board: "Interactive Board",
+          };
           return <section className="tutor-dash-section" id="course-workspace">
             <div className="section-heading portal-section-heading">
-              <div><Link className="back-link" href="/portal/teaching?tab=dashboard">← Back to courses</Link><h2>{activeCourse.title}</h2></div>
-              <form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><button className="button button-primary" type="submit">Start Live <span aria-hidden="true">◉</span></button></form>
+              <div>
+                <Link className="back-link" href={courseSection ? baseHref : "/portal/teaching?tab=dashboard"}>
+                  {courseSection ? `← Back to ${activeCourse.title}` : "← Back to courses"}
+                </Link>
+                <h2>{courseSection ? `${activeCourse.title} · ${sectionLabels[courseSection]}` : activeCourse.title}</h2>
+              </div>
+              {activeCourseLive && <Link className="button button-primary" href={`/api/classroom/redirect?id=${activeCourseLive.id}`} target="_blank" rel="noopener noreferrer">Join Live Class <span aria-hidden="true">↗</span></Link>}
             </div>
-            <div className="tutor-course-hub-grid">
+            {!courseSection && <div className="tutor-course-hub-grid">
               <Link className={"tutor-hub-card" + (courseSection === "students" ? " active" : "")} href={`${baseHref}&section=students`}>
                 <span className="tutor-hub-icon" aria-hidden="true">◎</span>
                 <strong>Students</strong>
@@ -279,7 +297,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                 <strong>Board</strong>
                 <small>Interactive whiteboard</small>
               </Link>
-            </div>
+            </div>}
 
             {courseSection === "students" && <div className="tutor-dash-section">
               <div className="tutor-table-wrap">
@@ -287,9 +305,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                 <table className="tutor-table"><thead><tr><th>Sl No</th><th>Student</th><th>Class Type</th><th>Action</th></tr></thead><tbody>
                   {courseStudents.length ? courseStudents.map((s, idx) => <tr key={s.enrollmentId}>
                     <td>{idx + 1}</td>
-                    <td><strong>{s.studentName}</strong><br /><small>{s.studentEmail || "—"}</small></td>
+                    <td><strong>{s.studentName}</strong></td>
                     <td><span className={"state-pill state-" + s.state}>Individual</span></td>
-                    <td><form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><input type="hidden" name="title" value={`${activeCourse.title} · ${s.studentName}`} /><button className="button button-primary button-xs" type="submit">Start Class</button></form></td>
+                    <td><a className="button button-primary button-xs" href={activeCourseLive ? `/api/classroom/redirect?id=${activeCourseLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
                   </tr>) : <tr><td colSpan={4} style={{ textAlign: "center", padding: "20px" }}>No individual students enrolled yet.</td></tr>}
                 </tbody></table>
               </div>
@@ -298,9 +316,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                 <table className="tutor-table"><thead><tr><th>Sl No</th><th>Group Name</th><th>Active Students</th><th>Action</th></tr></thead><tbody>
                   <tr>
                     <td>1</td>
-                    <td><strong>{activeCourse.title} · Batch 1</strong></td>
+                    <td><strong>{courseStudents.length ? courseStudents.map((s) => s.studentName).join(", ") : `${activeCourse.title} · Batch 1`}</strong></td>
                     <td>{courseStudents.length ? `${courseStudents.length} active` : "None"}</td>
-                    <td><form action={startLiveClassAction}><input type="hidden" name="courseId" value={activeCourse.id} /><input type="hidden" name="title" value={`${activeCourse.title} · Group Class`} /><button className="button button-primary button-xs" type="submit">Join Group Class</button></form></td>
+                    <td><a className="button button-primary button-xs" href={activeCourseLive ? `/api/classroom/redirect?id=${activeCourseLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
                   </tr>
                 </tbody></table>
               </div>
@@ -390,6 +408,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
             <article className="tutor-profile-card">
               <span className="tutor-profile-avatar">{identity.displayName.charAt(0).toUpperCase()}</span>
               <h3>{identity.displayName}</h3>
+              {matId && <span className="state-pill state-active">{matId}</span>}
               <p>{identity.email}</p>
               {tutorProfile.phone && <p>{String(tutorProfile.phone)}</p>}
               <span className="state-pill state-active">Approved Tutor</span>
