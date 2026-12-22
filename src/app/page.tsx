@@ -1,12 +1,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { CourseCard } from "@/components/course-card";
+import { HomeBannerCarousel } from "@/components/home-banner-carousel";
 import { HomeCourseLiveRefresh } from "@/components/home-course-live-refresh";
 import { HomeScrollMotion } from "@/components/home-scroll-motion";
-import { getCategories, getPublishedCourses } from "@/lib/courses";
+import { getActiveBanners, getCategories, getPublishedAnnouncements, getPublishedCourses } from "@/lib/courses";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
-import { getPublishedAnnouncements } from "@/lib/courses";
 
 const fallbackCategories = [
   { title: "Qur’an & Tajwid", glyph: "۞", query: "Qur'an" },
@@ -34,8 +34,8 @@ function Arrow() {
 }
 
 export default async function HomePage() {
-  const [{ courses, configured }, categories, identity, announcements] = await Promise.all([
-    getPublishedCourses({ homepageOnly: true }), getCategories(), getFirebaseIdentity(), getPublishedAnnouncements(2),
+  const [{ courses, configured }, categories, identity, announcements, banners] = await Promise.all([
+    getPublishedCourses({ homepageOnly: true }), getCategories(), getFirebaseIdentity(), getPublishedAnnouncements(2), getActiveBanners(),
   ]);
   let enrolledIds = new Set<string>();
   if (identity?.role === "student" && isFirebaseAdminConfigured()) {
@@ -87,7 +87,7 @@ export default async function HomePage() {
         <div className="home-container home-hero-grid">
           <div className="home-hero-copy">
             <span className="home-kicker"><span className="kicker-mark">۞</span> Knowledge for a life of meaning</span>
-            <h1>Discover The Beauty <span>Of Islamic Education</span></h1>
+            <h1>Explore The Path <span>Of Sacred Knowledge</span></h1>
             <p>Explore a world of knowledge through expert tutors, structured courses and meaningful learning experiences.</p>
             <div className="home-hero-actions">
               <Link href="/courses" className="home-button home-button-green">Explore Courses <Arrow /></Link>
@@ -115,7 +115,7 @@ export default async function HomePage() {
         <div className="hero-bottom-accent" aria-hidden="true"><span /><span /><span /></div>
       </section>
 
-      {!!announcements?.length && <section className="home-announcements" aria-label="Academy announcements"><div className="home-container home-announcement-list">{announcements.map((item) => <article className="home-announcement" key={item.id}><span className="home-announcement-icon" aria-hidden="true">{item.kind === "live_class" ? "◉" : "✳"}</span><div><span className="home-announcement-kind">{item.kind === "live_class" ? "Live class" : "Academy update"}</span><h2>{item.title}</h2><p>{item.body}</p>{item.kind === "live_class" && item.starts_at && <time dateTime={item.starts_at}>{new Date(item.starts_at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</time>}</div>{item.kind === "live_class" && item.meeting_url && <a className="home-text-link" href={item.meeting_url} target="_blank" rel="noreferrer">Join class <Arrow /></a>}</article>)}</div></section>}
+      <HomeBannerCarousel banners={banners} announcements={announcements} />
 
       <section className="home-section home-categories" id="faculties">
         <div className="home-container">
@@ -170,6 +170,37 @@ export default async function HomePage() {
         <div className="home-container">
           <div className="why-heading" data-home-reveal><span className="home-section-kicker">A learning experience with care</span><h2>Why choose <em>Masjid Academy?</em></h2><p>Rooted in knowledge. Made for the way people learn today.</p></div>
           <div className="reason-grid">{reasons.map((reason) => <article className="reason-card" key={reason.number} data-home-reveal><span className="reason-number">{reason.number}</span><span className="reason-mark" aria-hidden="true">✳</span><h3>{reason.title}</h3><p>{reason.copy}</p></article>)}</div>
+        </div>
+      </section>
+
+      <section className="home-section mission-vision-section" id="mission-vision">
+        <div className="home-container">
+          <div className="why-heading" data-home-reveal>
+            <span className="home-section-kicker">Our purpose &amp; direction</span>
+            <h2>Guided by <em>purpose.</em> Built for <em>generations.</em></h2>
+          </div>
+          <div className="mission-vision-grid">
+            <article className="mv-card mv-card-mission" data-home-reveal>
+              <span className="mv-ornament" aria-hidden="true">۞</span>
+              <div className="mv-top">
+                <span className="mv-badge">01 · PURPOSE</span>
+                <span className="mv-icon" aria-hidden="true">۞</span>
+              </div>
+              <h3>Our Mission</h3>
+              <p>To make authentic Qur’anic, Arabic, and Islamic education accessible to every home through dedicated teachers, caring mentorship, and structured live &amp; guided learning.</p>
+              <div className="mv-footer"><span>Teach</span><span>·</span><span>Touch</span><span>·</span><span>Transform</span></div>
+            </article>
+            <article className="mv-card mv-card-vision" data-home-reveal>
+              <span className="mv-ornament" aria-hidden="true">✧</span>
+              <div className="mv-top">
+                <span className="mv-badge">02 · DIRECTION</span>
+                <span className="mv-icon" aria-hidden="true">✧</span>
+              </div>
+              <h3>Our Vision</h3>
+              <p>To nurture confident, God-conscious learners grounded in sacred knowledge and noble character—empowering individuals and families to illuminate their communities.</p>
+              <div className="mv-footer"><span>Sacred Knowledge</span><span>·</span><span>Lifelong Growth</span></div>
+            </article>
+          </div>
         </div>
       </section>
 
@@ -325,6 +356,31 @@ export default async function HomePage() {
         .reason-mark { position: absolute; top: 19px; right: 22px; color: #b8d9bf; font-size: 19px; }
         .reason-card h3 { margin: 38px 0 7px; color: #173b2b; font-family: var(--display); font-size: 19px; }
         .reason-card p { margin: 0; color: #77857b; font-size: 11px; line-height: 1.75; }
+        .mission-vision-section { padding-block: 78px; background: #fff; }
+        .mission-vision-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+        .mv-card { position: relative; overflow: hidden; display: flex; flex-direction: column; min-height: 270px; padding: 34px 32px; border-radius: 16px; transition: transform .22s ease, box-shadow .22s ease; }
+        .mv-card:hover { transform: translateY(-4px); }
+        .mv-card-mission { border: 1px solid #d9e9dd; background: linear-gradient(145deg, #ffffff, #f3faf5); color: #173b2b; box-shadow: 0 14px 36px rgb(20 64 38 / 6%); }
+        .mv-card-vision { border: 1px solid #0b5135; background: linear-gradient(140deg, #0b5135 0%, #126944 100%); color: #ffffff; box-shadow: 0 18px 42px rgb(11 81 53 / 18%); }
+        .mv-ornament { position: absolute; right: -16px; bottom: -46px; font-size: 165px; line-height: 1; pointer-events: none; }
+        .mv-card-mission .mv-ornament { color: rgb(22 131 74 / 6%); }
+        .mv-card-vision .mv-ornament { color: rgb(255 255 255 / 7%); }
+        .mv-top { position: relative; z-index: 1; display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px; }
+        .mv-badge { font-size: 9px; font-weight: 800; letter-spacing: .16em; text-transform: uppercase; padding: 5px 11px; border-radius: 99px; }
+        .mv-card-mission .mv-badge { color: var(--hm-green); background: #e8f5ec; }
+        .mv-card-vision .mv-badge { color: #d9f1df; background: rgb(255 255 255 / 14%); }
+        .mv-icon { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; font-size: 19px; }
+        .mv-card-mission .mv-icon { color: var(--hm-green); background: #e8f5ec; }
+        .mv-card-vision .mv-icon { color: #ffffff; background: rgb(255 255 255 / 14%); }
+        .mv-card h3 { position: relative; z-index: 1; margin: 0 0 10px; font-family: var(--display); font-size: clamp(24px, 2.5vw, 30px); font-weight: 750; letter-spacing: -.035em; }
+        .mv-card-mission h3 { color: #123b28; }
+        .mv-card-vision h3 { color: #ffffff; }
+        .mv-card p { position: relative; z-index: 1; margin: 0 0 24px; font-size: 13px; line-height: 1.8; }
+        .mv-card-mission p { color: #546a5c; }
+        .mv-card-vision p { color: #dcf0e1; }
+        .mv-footer { position: relative; z-index: 1; margin-top: auto; display: flex; gap: 10px; align-items: center; font-size: 10px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+        .mv-card-mission .mv-footer { color: var(--hm-green); }
+        .mv-card-vision .mv-footer { color: #a7deb6; }
         .stats-section { padding-block: 65px; background: #e8f5ec; }
         .stats-inner { display: grid; grid-template-columns: .9fr 1.1fr; align-items: center; gap: 45px; }
         .stats-intro h2 { max-width: 430px; font-size: 38px; }
@@ -398,6 +454,8 @@ export default async function HomePage() {
           .tutor-image-frame { min-height: 350px; }
           .reason-grid { gap: 11px; }
           .reason-card { min-height: 245px; padding: 19px; }
+          .mission-vision-grid { grid-template-columns: 1fr; gap: 14px; }
+          .mv-card { min-height: 0; padding: 26px 22px; }
           .stats-inner { grid-template-columns: 1fr; gap: 22px; }
           .stats-intro h2 { max-width: none; }
           .stories-grid { grid-template-columns: 48px 1fr; gap: 14px; }

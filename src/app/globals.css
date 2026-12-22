@@ -1139,6 +1139,17 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 .portal-page .course-card,
 .portal-page .portal-announcement-grid article,
 .portal-page .empty-catalog,
+.portal-page .manager-sidebar,
+.portal-page .manager-announcement-form,
+.portal-page .manager-course-details,
+.portal-page .manager-data-row,
+.portal-page .mentor-assignment-row,
+.portal-page .manager-refund-card,
+.portal-page .manager-announcement-card,
+.portal-page .admin-stat-grid article,
+.portal-page .admin-control-grid > a,
+.portal-page .admin-user-list,
+.portal-page .manager-permission-card,
 .tutor-dash-page .portal-stats article,
 .tutor-dash-page .tutor-sidebar,
 .tutor-dash-page .tutor-grid-card,
@@ -1167,6 +1178,10 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 .course-detail-page p, .course-detail-page small, .course-detail-page span, .course-detail-page li, .course-detail-page .back-link,
 .tutor-dash-page p, .tutor-dash-page small, .tutor-dash-page span, .tutor-dash-page label { color: #4c6657 !important; }
 .course-detail-page .enroll-benefits span, .course-detail-page .eyebrow { color: #16834a !important; }
+.portal-page input, .portal-page select, .portal-page textarea,
+.tutor-dash-page input, .tutor-dash-page select, .tutor-dash-page textarea { background: #ffffff !important; color: #123b28 !important; border-color: #cfe0d3 !important; }
+.portal-page .manager-sidebar nav a { color: #123b28 !important; }
+.portal-page .manager-sidebar nav a:hover, .portal-page .manager-sidebar nav a.active { background: #e8f5ec !important; color: #0b5135 !important; }
 .portal-page .button-primary,
 .course-detail-page .button-primary,
 .tutor-dash-page .button-primary { background: #16834a !important; color: #ffffff !important; }
@@ -1211,6 +1226,71 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 .tutor-table-header h3 { margin: 0; font-family: var(--display); font-size: 16px; color: #0b5135 !important; }
 .classroom-frame-wrap { width: 100%; height: min(76vh, 720px); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #0c1912; box-shadow: 0 14px 36px rgb(11 81 53 / 12%); }
 .classroom-jitsi-mount { width: 100%; height: 100%; }
+
+/* Dynamic Homepage Image Banner Carousel & Super Admin Banner Manager */
+.home-banner-section { padding-block: 26px 10px; background: #ffffff; }
+.home-banner-viewport { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid #d9e9dd; background: #f4fbf6; box-shadow: 0 16px 40px rgb(11 81 53 / 9%); }
+.home-banner-track { display: flex; width: 100%; }
+.home-banner-slide { position: relative; flex: 0 0 100%; min-width: 100%; min-height: 290px; display: flex; align-items: center; overflow: hidden; }
+.home-banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.home-banner-overlay { position: absolute; inset: 0; background: linear-gradient(96deg, rgb(11 81 53 / 90%) 0%, rgb(11 81 53 / 72%) 46%, rgb(11 81 53 / 18%) 100%); }
+.home-banner-content { position: relative; z-index: 2; max-width: 580px; padding: 36px 56px; color: #ffffff; }
+.home-banner-kicker { display: inline-block; padding: 4px 10px; border-radius: 99px; background: rgb(255 255 255 / 16%); color: #d8f2df; font-size: 9px; font-weight: 800; letter-spacing: .16em; }
+.home-banner-content h2 { margin: 12px 0 8px; color: #ffffff; font-family: var(--display); font-size: clamp(24px, 3vw, 36px); font-weight: 800; letter-spacing: -.04em; line-height: 1.15; }
+.home-banner-content p { margin: 0 0 18px; color: #e5f4e9; font-size: 13px; line-height: 1.65; }
+.banner-cta-btn { min-height: 42px; padding-inline: 18px; }
+.home-banner-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 3; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid rgb(255 255 255 / 35%); border-radius: 50%; background: rgb(11 81 53 / 62%); color: #ffffff; font-size: 22px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); transition: background .2s ease; }
+.home-banner-arrow:hover { background: #16834a; }
+.home-banner-prev { left: 14px; }
+.home-banner-next { right: 14px; }
+.home-banner-dots { position: absolute; right: 20px; bottom: 14px; z-index: 3; display: flex; gap: 7px; }
+.home-banner-dot { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 99px; background: rgb(255 255 255 / 42%); cursor: pointer; transition: width .2s ease, background .2s ease; }
+.home-banner-dot.active { width: 24px; background: #ffffff; }
+
+.banner-upload-error { color: #b43934 !important; font-weight: 600; }
+.banner-thumb-strip { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+.banner-thumb-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #d4e4d8; border-radius: 8px; background: #f7fcf8; font-size: 11px; }
+.banner-thumb-item img { width: 48px; height: 32px; object-fit: cover; border-radius: 4px; }
+.banner-live-preview { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
+.banner-row-summary { display: flex; align-items: center; gap: 14px; }
+.banner-row-thumb { width: 76px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid #d4e4d8; flex: 0 0 76px; }
+.banner-row-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: flex-end; padding: 0 20px 18px; }
+
+.register-role-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 5px; border: 1px solid #d4e4d8; border-radius: 10px; background: #f4fbf6; }
+.register-role-switch button { min-height: 36px; border: 0; border-radius: 7px; background: transparent; color: #4c6657; font-size: 11px; font-weight: 700; cursor: pointer; transition: background .18s ease, color .18s ease; }
+.register-role-switch button.active { background: #16834a; color: #ffffff; box-shadow: 0 4px 12px rgb(22 131 74 / 18%); }
+.auth-form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 12px; resize: vertical; }
+.footer-brand-logo { width: 46px; height: 46px; flex: 0 0 46px; border-radius: 13px; background: #ffffff; padding: 3px; object-fit: contain; }
+
+/* Multi-currency & session-ratio course pricing editor & display table */
+.pricing-editor-box { padding: 14px; border: 1px solid #d4e4d8; border-radius: 10px; background: #f8fcf9; display: flex; flex-direction: column; gap: 10px; }
+.pricing-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.pricing-editor-head strong { display: block; font-size: 12px; color: #123b28; }
+.pricing-editor-head small { display: block; font-size: 10px; color: #5b7062; }
+.pricing-preset-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.pricing-preset-row .media-chip { cursor: pointer; }
+.pricing-tier-list { display: flex; flex-direction: column; gap: 8px; }
+.pricing-tier-row { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr auto; gap: 8px; align-items: center; }
+
+.course-pricing-table { margin-top: 16px; border: 1px solid #dcebe0; border-radius: 10px; overflow: hidden; background: #ffffff; }
+.course-pricing-table h3 { margin: 0; padding: 10px 14px; font-family: var(--display); font-size: 13px; font-weight: 800; text-align: center; color: #123b28; background: #f4fbf6; border-bottom: 1px solid #dcebe0; }
+.course-pricing-rows { display: flex; flex-direction: column; }
+.course-pricing-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border-bottom: 1px solid #edf4ee; font-size: 12px; }
+.course-pricing-row:last-child { border-bottom: 0; }
+.pricing-tier-label { color: #2b4737 !important; font-weight: 600; }
+.pricing-tier-amounts { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; }
+.pricing-tier-amounts strong { color: #123b28 !important; font-size: 12px; font-weight: 750; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .pricing-tier-row { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 700px) {
+  .home-banner-slide { min-height: 230px; }
+  .home-banner-overlay { background: linear-gradient(180deg, rgb(11 81 53 / 62%) 0%, rgb(11 81 53 / 92%) 100%); }
+  .home-banner-content { padding: 24px 20px 36px; }
+  .home-banner-arrow { display: none; }
+}
 .tutor-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .tutor-table th, .tutor-table td { padding: 12px 14px; text-align: left; border-bottom: 1px solid var(--line); }
 .tutor-table th { color: var(--muted); font-size: 10px; text-transform: uppercase; letter-spacing: .08em; background: var(--green-wash); }

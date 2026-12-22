@@ -4,6 +4,7 @@ import {
   addManagerLessonAction,
   archiveManagerCourseAction,
   assignMentorAction,
+  assignStudentTutorAction,
   assignTutorMentorAction,
   createAnnouncementAction,
   createTutorRemunerationAction,
@@ -18,7 +19,10 @@ import {
   setAnnouncementPublishedAction,
   setEnrollmentStateAction,
   setStudyMaterialPublishedAction,
+  updateEnrollmentFeeAction,
 } from "@/app/portal/manager/actions";
+import { CourseImageUpload } from "@/components/course-image-upload";
+import { CoursePricingEditor } from "@/components/course-pricing-editor";
 import { ManagerRefundButton } from "@/components/manager-refund-button";
 import { PrintReportButton } from "@/components/print-report-button";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
@@ -81,7 +85,8 @@ function CourseFields({
       <label>Level<input name="level" maxLength={40} defaultValue={course?.level ?? "All levels"} /></label>
       <label>Language<input name="language" maxLength={60} defaultValue={course?.language ?? "English"} /></label>
       <label>Schedule / access type<input name="scheduleAccess" maxLength={180} defaultValue={course?.schedule_access ?? ""} placeholder="Live + recorded · lifetime access" /></label>
-      <label>Cover image URL (HTTPS)<input name="thumbnailUrl" type="url" maxLength={1000} defaultValue={course?.thumbnail_url ?? ""} placeholder="https://…" /></label>
+      <CourseImageUpload defaultUrl={course?.thumbnail_url ?? ""} />
+      <CoursePricingEditor defaultTiers={course?.pricing_tiers ?? []} />
       <label>Intro video URL (HTTPS · YouTube / Vimeo / MP4)<input name="introVideoUrl" type="url" maxLength={1000} defaultValue={course?.intro_video_url ?? ""} placeholder="https://…" /></label>
       <label>Syllabus / notes PDF URL (HTTPS)<input name="syllabusPdfUrl" type="url" maxLength={1000} defaultValue={course?.syllabus_pdf_url ?? ""} placeholder="https://…" /></label>
       <label>Discount / coupon badge<input name="couponBadge" maxLength={60} defaultValue={course?.coupon_badge ?? ""} placeholder="Early bird · 20% off" /></label>
@@ -234,7 +239,16 @@ export default async function ManagerPortalPage({
       db.collection("courses").doc(String(row.courseId ?? "")).get(),
       db.collection("profiles").doc(String(row.studentUid ?? "")).get(),
     ]);
-    return { id: doc.id, state: String(row.state ?? ""), enrolledAt: row.enrolledAt, course: course.data(), student: student.data() };
+    return {
+      id: doc.id,
+      state: String(row.state ?? ""),
+      enrolledAt: row.enrolledAt,
+      monthlyFeeAmount: row.monthlyFeeAmount ?? null,
+      feeCurrency: row.feeCurrency ? String(row.feeCurrency) : "INR",
+      feeNote: row.feeNote ? String(row.feeNote) : "",
+      course: course.data(),
+      student: student.data(),
+    };
   }));
   const mentorStudents = ((mentorStudentRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[])
     .sort((a, b) => String(a.displayName ?? "").localeCompare(String(b.displayName ?? "")));
@@ -424,16 +438,30 @@ export default async function ManagerPortalPage({
           <div className="manager-form-grid">
             <label>Student<select name="studentUid" required defaultValue=""><option value="" disabled>Choose a student</option>{mentorStudents.map((student) => <option key={student.id} value={student.id}>{String(student.displayName ?? "Student")} ({String(student.email ?? "")})</option>)}</select></label>
             <label>Course<select name="courseId" required defaultValue=""><option value="" disabled>Choose a course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.state})</option>)}</select></label>
+            <label>Monthly Fee (optional)<input name="monthlyFeeAmount" type="number" min="0" max="1000000" step="0.01" placeholder="e.g. 210.86 or 1500" /></label>
+            <label>Currency<select name="feeCurrency" defaultValue="INR"><option value="INR">INR (₹)</option><option value="AED">AED</option><option value="USD">USD</option></select></label>
+            <label className="manager-form-wide">Fee Plan / Class Ratio (optional)<input name="feeNote" maxLength={80} placeholder="e.g. 1:1 (45 Minutes)" /></label>
           </div>
           <button className="button button-primary" type="submit">Assign student to course <span aria-hidden="true">→</span></button>
         </form>
       )}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Class oversight</span><h2>Assign mentor to tutor</h2></div><p>Assigned mentors can control and join all live classes of their assigned tutors.</p></div>
       {allTutors.length ? <div className="mentor-assignment-list">{allTutors.map((tutor) => <article className="mentor-assignment-row" key={tutor.id}><div><strong>{tutor.name}</strong><small>{tutor.email}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignTutorMentorAction}><input type="hidden" name="tutorUid" value={tutor.id} /><select name="mentorUid" defaultValue={tutor.mentorUid} aria-label={"Mentor for tutor " + tutor.name}><option value="">No mentor assigned</option>{approvedMentors.map((mentor) => <option key={mentor.id} value={mentor.id}>{String(mentor.displayName ?? mentor.email ?? "Mentor")}</option>)}</select><button className="button button-outline" type="submit">Save mentor</button></form> : <small>Mentor · {approvedMentors.find((mentor) => mentor.id === tutor.mentorUid)?.displayName ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Approved tutor accounts will appear here for mentor assignment.</p>}
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Tutor matching</span><h2>Assign tutor to student</h2></div><p>Assign an approved tutor to each student so they appear in the tutor&apos;s workspace.</p></div>
+      {mentorStudents.length ? <div className="mentor-assignment-list">{mentorStudents.map((student) => <article className="mentor-assignment-row" key={"tut-" + student.id}><div><strong>{String(student.displayName ?? "Student")}</strong><small>{String(student.email ?? "—")}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignStudentTutorAction}><input type="hidden" name="studentUid" value={student.id} /><select name="tutorUid" defaultValue={String(student.tutorUid ?? "")} aria-label={"Tutor for " + String(student.displayName ?? "student")}><option value="">No tutor assigned</option>{allTutors.map((tutor) => <option key={tutor.id} value={tutor.id}>{tutor.name} ({tutor.email})</option>)}</select><button className="button button-outline" type="submit">Save tutor</button></form> : <small>Tutor · {allTutors.find((tutor) => tutor.id === student.tutorUid)?.name ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Student accounts will appear here for tutor assignment.</p>}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Mentor matching</span><h2>Assign mentor to student</h2></div><p>Only approved mentor accounts can be assigned. Mentors will see their students in their own portal.</p></div>
       {mentorStudents.length ? <div className="mentor-assignment-list">{mentorStudents.map((student) => <article className="mentor-assignment-row" key={student.id}><div><strong>{String(student.displayName ?? "Student")}</strong><small>{String(student.email ?? "—")}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignMentorAction}><input type="hidden" name="studentUid" value={student.id} /><select name="mentorUid" defaultValue={String(student.mentorUid ?? "")} aria-label={"Mentor for " + String(student.displayName ?? "student")}><option value="">No mentor assigned</option>{approvedMentors.map((mentor) => <option key={mentor.id} value={mentor.id}>{String(mentor.displayName ?? mentor.email ?? "Mentor")}</option>)}</select><button className="button button-outline" type="submit">Save mentor</button></form> : <small>Mentor · {approvedMentors.find((mentor) => mentor.id === student.mentorUid)?.displayName ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Student accounts will appear here for mentor assignment.</p>}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Active records</span><h2>Course enrollments</h2></div></div>
-      <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Joined {dateText(enrollment.enrolledAt)}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <form action={setEnrollmentStateAction} className="manager-inline-action"><input type="hidden" name="enrollmentId" value={enrollment.id} /><select name="state" defaultValue={enrollment.state} aria-label="Enrollment status"><option value="active">Active</option><option value="completed">Completed</option><option value="expired">Expired</option></select><button className="button button-outline" type="submit">Update</button></form>}</article>) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
+      <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Joined {dateText(enrollment.enrolledAt)}{enrollment.monthlyFeeAmount !== null ? ` · Monthly Fee: ${enrollment.monthlyFeeAmount} ${enrollment.feeCurrency}${enrollment.feeNote ? " (" + enrollment.feeNote + ")" : ""}` : " · Monthly Fee: Not set"}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <>
+        <form action={updateEnrollmentFeeAction} className="manager-inline-action">
+          <input type="hidden" name="enrollmentId" value={enrollment.id} />
+          <input name="monthlyFeeAmount" type="number" min="0" max="1000000" step="0.01" required defaultValue={enrollment.monthlyFeeAmount ?? ""} placeholder="Monthly fee" aria-label="Monthly fee" style={{ width: 108 }} />
+          <select name="feeCurrency" defaultValue={enrollment.feeCurrency} aria-label="Currency"><option value="INR">INR</option><option value="AED">AED</option><option value="USD">USD</option></select>
+          <input name="feeNote" maxLength={80} defaultValue={enrollment.feeNote} placeholder="1:1 (45m)" aria-label="Fee plan" style={{ width: 105 }} />
+          <button className="button button-outline" type="submit">Save fee</button>
+        </form>
+        <form action={setEnrollmentStateAction} className="manager-inline-action"><input type="hidden" name="enrollmentId" value={enrollment.id} /><select name="state" defaultValue={enrollment.state} aria-label="Enrollment status"><option value="active">Active</option><option value="completed">Completed</option><option value="expired">Expired</option></select><button className="button button-outline" type="submit">Update</button></form>
+      </>}</article>) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
     </section>}
     {currentTab === "reports" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Academic &amp; class reports</span><h2>All, Class, Student &amp; Date Reports</h2></div></div>
@@ -575,7 +603,7 @@ export default async function ManagerPortalPage({
     </section>}
     {currentTab === "applications" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Educator onboarding</span><h2>Tutor &amp; mentor approvals</h2></div><p>Approve only accounts with a verified academy application.</p></div>
-      <div className="manager-data-list">{applications.length ? applications.map((application) => <article className="manager-data-row" key={application.id}><div><strong>{String(application.displayName ?? "Applicant")}</strong><small>{String(application.email ?? "—")} · {String(application.role)} · Applied {dateText(application.createdAt)}</small></div><form action={reviewApplicationAction} className="manager-inline-action"><input type="hidden" name="targetUser" value={application.id} /><button className="button button-outline" name="decision" value="reject" type="submit">Reject</button><button className="button button-primary" name="decision" value="approve" type="submit">Approve</button></form></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No pending applications</h3><p>New tutor and mentor applications will appear here.</p></div></div>}</div>
+      <div className="manager-data-list">{applications.length ? applications.map((application) => <article className="manager-data-row" key={application.id}><div><strong>{String(application.displayName ?? "Applicant")}</strong><small>{String(application.email ?? "—")} · {String(application.role)} · Applied {dateText(application.createdAt)}{application.phone ? " · Phone: " + String(application.phone) : ""}{application.applicationNotes ? " · Notes: " + String(application.applicationNotes) : ""}</small></div><form action={reviewApplicationAction} className="manager-inline-action"><input type="hidden" name="targetUser" value={application.id} /><button className="button button-outline" name="decision" value="reject" type="submit">Reject</button><button className="button button-primary" name="decision" value="approve" type="submit">Approve</button></form></article>) : <div className="empty-catalog"><div className="empty-symbol">✓</div><div><h3>No pending applications</h3><p>New tutor and mentor applications will appear here.</p></div></div>}</div>
     </section>}
     {currentTab === "payments" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Finance overview</span><h2>Payments &amp; refunds</h2></div><p>Paid course fees collected: <strong>{money(paidTotal)}</strong></p></div>

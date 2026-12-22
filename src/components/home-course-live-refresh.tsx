@@ -16,10 +16,12 @@ export function HomeCourseLiveRefresh() {
     };
     let stopCourses = () => {};
     let stopAnnouncements = () => {};
+    let stopBanners = () => {};
     try {
       const { db } = getFirebaseClient();
       stopCourses = onSnapshot(query(collection(db, "courses"), where("state", "==", "published"), where("showOnHomepage", "==", true)), refreshSoon, () => {});
       stopAnnouncements = onSnapshot(query(collection(db, "announcements"), where("isPublished", "==", true)), refreshSoon, () => {});
+      stopBanners = onSnapshot(query(collection(db, "banners"), where("isActive", "==", true)), refreshSoon, () => {});
       const refreshOnFocus = () => { if (document.visibilityState === "visible") refreshSoon(); };
       document.addEventListener("visibilitychange", refreshOnFocus);
       return () => {
@@ -27,6 +29,7 @@ export function HomeCourseLiveRefresh() {
         document.removeEventListener("visibilitychange", refreshOnFocus);
         stopCourses();
         stopAnnouncements();
+        stopBanners();
       };
     } catch {
       return () => { if (refreshTimer) clearTimeout(refreshTimer); };

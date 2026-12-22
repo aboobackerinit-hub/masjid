@@ -92,13 +92,30 @@ export async function saveManagerCourseAction(formData: FormData) {
     const level = bounded(formData, "level", 40) || "All levels";
     const language = bounded(formData, "language", 60) || "English";
     const isPublished = formData.get("isPublished") === "on";
+    let pricingTiers: { label: string; priceAed?: string; priceUsd?: string; priceInr?: string }[] = [];
+    const rawTiers = String(formData.get("pricingTiersJson") ?? "").trim();
+    if (rawTiers) {
+      const parsed = JSON.parse(rawTiers);
+      if (Array.isArray(parsed)) {
+        pricingTiers = parsed
+          .slice(0, 25)
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            label: String(item.label ?? "").trim().slice(0, 80),
+            ...(String(item.priceAed ?? "").trim() ? { priceAed: String(item.priceAed).trim().slice(0, 24) } : {}),
+            ...(String(item.priceUsd ?? "").trim() ? { priceUsd: String(item.priceUsd).trim().slice(0, 24) } : {}),
+            ...(String(item.priceInr ?? "").trim() ? { priceInr: String(item.priceInr).trim().slice(0, 24) } : {}),
+          }))
+          .filter((item) => item.label.length > 0);
+      }
+    }
     const payload = {
       title, subtitle, summary, description, instructorName, scheduleAccess,
       tutorUid, mentorUid,
       introVideoUrl: introVideoUrl || null,
       syllabusPdfUrl: syllabusPdfUrl || null,
       couponBadge: couponBadge || null, thumbnailUrl: thumbnail || null, categoryId, categoryName,
-      level, language, priceInr, accessDurationDays,
+      level, language, priceInr, pricingTiers, accessDurationDays,
       showOnHomepage: formData.get("showOnHomepage") === "on",
       state: isPublished ? "published" : "draft",
       publishedAt: isPublished ? Timestamp.now() : null,
@@ -431,7 +448,14 @@ export async function enrollStudentAction(formData: FormData) {
     const identity = await requireWorkspaceAccess("enrollments.manage");
     const studentUid = String(formData.get("studentUid") ?? "").trim();
     const courseId = String(formData.get("courseId") ?? "").trim();
+    const rawFee = String(formData.get("monthlyFeeAmount") ?? "").trim();
+    const feeCurrency = String(formData.get("feeCurrency") ?? "INR").trim().toUpperCase();
+    const feeNote = String(formData.get("feeNote") ?? "").trim().slice(0, 80);
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(studentUid) || !/^[A-Za-z0-9_-]{1,128}$/.test(courseId)) throw new Error("invalid");
+    if (!["INR", "AED", "USD"].includes(feeCurrency)) throw new Error("invalid");
+    const monthlyFeeAmount = rawFee ? Number(rawFee) : null;
+    if (monthlyFeeAmount !== null && (!Number.isFinite(monthlyFeeAmount) || monthlyFeeAmount < 0 || monthlyFeeAmount > 1000000)) throw new Error("invalid");
+
     const { db } = getFirebaseAdmin();
     const [student, course] = await Promise.all([
       db.collection("profiles").doc(studentUid).get(),
@@ -445,6 +469,7 @@ export async function enrollStudentAction(formData: FormData) {
       courseId,
       state: "active",
       progressPercent: 0,
+      ...(monthlyFeeAmount !== null ? { monthlyFeeAmount, feeCurrency, feeNote: feeNote || null } : {}),
       enrolledBy: identity.uid,
       enrolledAt: FieldValue.serverTimestamp(),
       expiresAt,
@@ -458,6 +483,37 @@ export async function enrollStudentAction(formData: FormData) {
     redirect("/portal/manager?tab=enrollments&error=enrollment");
   }
   redirect("/portal/manager?tab=enrollments&saved=enrollment");
+}
+
+export async function updateEnrollmentFeeAction(formData: FormData) {
+  try {
+    const identity = await requireWorkspaceAccess("enrollments.manage");
+    const enrollmentId = String(formData.get("enrollmentId") ?? "").trim();
+    const rawFee = String(formData.get("monthlyFeeAmount") ?? "").trim();
+    const feeCurrency = String(formData.get("feeCurrency") ?? "INR").trim().toUpperCase();
+    const feeNote = String(formData.get("feeNote") ?? "").trim().slice(0, 80);
+    const monthlyFeeAmount = Number(rawFee);
+    if (!/^[A-Za-z0-9_-]{1,260}$/.test(enrollmentId) || !rawFee || !Number.isFinite(monthlyFeeAmount) || monthlyFeeAmount < 0 || monthlyFeeAmount > 1000000 || !["INR", "AED", "USD"].includes(feeCurrency)) {
+      throw new Error("invalid");
+    }
+    const { db } = getFirebaseAdmin();
+    const ref = db.collection("enrollments").doc(enrollmentId);
+    if (!(await ref.get()).exists) throw new Error("missing");
+    await ref.update({
+      monthlyFeeAmount,
+      feeCurrency,
+      feeNote: feeNote || null,
+      feeUpdatedBy: identity.uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await db.collection("auditLogs").add({
+      actorUid: identity.uid, action: "enrollment.fee_updated", targetId: enrollmentId, monthlyFeeAmount, feeCurrency, createdAt: FieldValue.serverTimestamp(),
+    });
+    revalidateLearningPages();
+  } catch {
+    redirect("/portal/manager?tab=enrollments&error=fee");
+  }
+  redirect("/portal/manager?tab=enrollments&saved=fee");
 }
 
 export async function assignTutorMentorAction(formData: FormData) {
@@ -552,4 +608,40 @@ export async function markRemunerationReceivedAction(formData: FormData) {
     redirect("/portal/manager?tab=payouts&error=payout");
   }
   redirect("/portal/manager?tab=payouts&saved=payout");
+}
+
+
+export async function assignStudentTutorAction(formData: FormData) {
+  const studentUid = String(formData.get("studentUid") ?? "").trim();
+  const tutorUid = String(formData.get("tutorUid") ?? "").trim();
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(studentUid) || (tutorUid && !/^[A-Za-z0-9_-]{1,128}$/.test(tutorUid))) {
+    redirect("/portal/manager?tab=enrollments&error=tutor");
+  }
+  const identity = await requireWorkspaceAccess("enrollments.manage");
+  const { db } = getFirebaseAdmin();
+  const studentRef = db.collection("profiles").doc(studentUid);
+  try {
+    await db.runTransaction(async (transaction) => {
+      const student = await transaction.get(studentRef);
+      if (!student.exists || student.data()?.role !== "student") throw new Error("not a student");
+      if (tutorUid) {
+        const tutor = await transaction.get(db.collection("profiles").doc(tutorUid));
+        if (!tutor.exists || tutor.data()?.role !== "tutor" || tutor.data()?.approvalStatus !== "approved") throw new Error("tutor is not approved");
+      }
+      transaction.update(studentRef, {
+        tutorUid: tutorUid || null,
+        tutorAssignedAt: tutorUid ? FieldValue.serverTimestamp() : null,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(db.collection("auditLogs").doc(), {
+        actorUid: identity.uid, action: "student_tutor.assignment_changed", targetId: studentUid,
+        tutorUid: tutorUid || null, createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    revalidatePath("/portal/manager");
+    revalidatePath("/portal/teaching");
+  } catch {
+    redirect("/portal/manager?tab=enrollments&error=tutor");
+  }
+  redirect("/portal/manager?tab=enrollments&saved=tutor");
 }

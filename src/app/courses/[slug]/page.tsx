@@ -100,7 +100,25 @@ export default async function CourseDetailsPage({ params }: { params: Promise<{ 
               })}</ul> : null}</div></article>)}</div> : <div className="inline-empty"><p>The teaching team is preparing the course outline.</p></div>}
             </div>
           </div>
-          <aside className="enroll-card">{course.coupon_badge && <span className="course-coupon-badge">{course.coupon_badge}</span>}<div className="enroll-price">{formatPrice(Number(course.price_inr))}</div><p className="enroll-access">{course.schedule_access || duration}</p><div className="enroll-divider" />
+          <aside className="enroll-card">{course.coupon_badge && <span className="course-coupon-badge">{course.coupon_badge}</span>}<div className="enroll-price">{formatPrice(Number(course.price_inr))}</div><p className="enroll-access">{course.schedule_access || duration}</p>
+            {course.pricing_tiers && course.pricing_tiers.length > 0 && (
+              <div className="course-pricing-table">
+                <h3>Course Pricing</h3>
+                <div className="course-pricing-rows">
+                  {course.pricing_tiers.map((tier, idx) => (
+                    <div className="course-pricing-row" key={idx}>
+                      <span className="pricing-tier-label">{tier.label}</span>
+                      <div className="pricing-tier-amounts">
+                        {tier.priceAed && <strong>{tier.priceAed} AED*</strong>}
+                        {tier.priceUsd && <strong>{tier.priceUsd} USD*</strong>}
+                        {tier.priceInr && <strong>₹{tier.priceInr}</strong>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+            <div className="enroll-divider" />
             <ul className="enroll-benefits"><li><span>✓</span> Learn at your own pace</li><li><span>✓</span> Revisit lessons as you grow</li><li><span>✓</span> Progress saved to your account</li></ul>
             {isEnrolled ? <div className="enrolled-state"><p>You’re enrolled in this course.</p><Link className="button button-primary button-full" href="/portal">Go to your learning <span aria-hidden="true">→</span></Link></div> : course.state !== "published" ? <div className="checkout-note"><strong>This course is not open for new enrollment.</strong><p>Current students can continue using their existing access.</p></div> : Number(course.price_inr) === 0 ? identity?.role === "student" && identity.approvalStatus === "approved" ? <form action={enrollFreeCourse}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary button-full" type="submit">Enroll for free <span aria-hidden="true">→</span></button></form> : <Link className="button button-primary button-full" href={`/login?next=/courses/${course.slug}`}>Log in to enroll <span aria-hidden="true">→</span></Link> : identity?.role === "student" && identity.approvalStatus === "approved" && isRazorpayConfigured() ? <PaidCourseCheckout courseId={course.id} /> : <div className="checkout-note"><strong>{identity ? "Secure checkout is not configured yet." : "Log in to purchase this course."}</strong><p>{identity ? "Connect the Razorpay merchant keys and payment webhook to open paid enrollment." : "Your account will keep your course access and progress together."}</p>{!identity && <Link className="text-link" href={`/login?next=/courses/${course.slug}`}>Log in to continue <span aria-hidden="true">→</span></Link>}</div>}
             <p className="secure-note"><span aria-hidden="true">◈</span> Your progress stays with your account</p>

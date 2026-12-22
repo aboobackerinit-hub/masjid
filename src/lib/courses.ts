@@ -1,5 +1,12 @@
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 
+export type CoursePricingTier = {
+  label: string;
+  priceAed?: string;
+  priceUsd?: string;
+  priceInr?: string;
+};
+
 export type Course = {
   id: string;
   title: string;
@@ -9,6 +16,7 @@ export type Course = {
   level: string;
   language: string;
   price_inr: number;
+  pricing_tiers?: CoursePricingTier[];
   access_duration_days: number | null;
   thumbnail_url: string | null;
   category_id: string | null;
@@ -41,12 +49,36 @@ export type StudyMaterial = {
   created_at: string;
 };
 
+export type Banner = {
+  id: string;
+  title: string;
+  description: string;
+  image_url: string;
+  button_text: string | null;
+  destination_url: string | null;
+  display_order: number;
+  is_active: boolean;
+  starts_at: string | null;
+  ends_at: string | null;
+};
+
 function toCourse(id: string, raw: FirebaseFirestore.DocumentData): Course {
   return {
     id, title: String(raw.title ?? ""), slug: String(raw.slug ?? id),
     summary: String(raw.summary ?? ""), description: String(raw.description ?? ""),
     level: String(raw.level ?? "All levels"), language: String(raw.language ?? "English"),
     price_inr: Number(raw.priceInr ?? raw.price_inr ?? 0),
+    pricing_tiers: Array.isArray(raw.pricingTiers)
+      ? raw.pricingTiers
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item) => ({
+            label: String(item.label ?? ""),
+            priceAed: item.priceAed ? String(item.priceAed) : undefined,
+            priceUsd: item.priceUsd ? String(item.priceUsd) : undefined,
+            priceInr: item.priceInr ? String(item.priceInr) : undefined,
+          }))
+          .filter((item) => item.label)
+      : [],
     access_duration_days: raw.accessDurationDays ?? raw.access_duration_days ?? null,
     thumbnail_url: raw.thumbnailUrl ?? raw.thumbnail_url ?? null,
     category_id: raw.categoryId ?? raw.category_id ?? null,
@@ -110,6 +142,48 @@ export async function getPublishedAnnouncements(limit = 3) {
         created_at: row.createdAt?.toDate?.()?.toISOString?.() ?? "",
       };
     }).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
+export async function getActiveBanners(limit = 12): Promise<Banner[]> {
+  if (!isFirebaseAdminConfigured()) return [];
+  try {
+    const { db } = getFirebaseAdmin();
+    const snapshot = await db.collection("banners").where("isActive", "==", true).get();
+    const now = Date.now();
+    return snapshot.docs
+      .map((doc) => {
+        const row = doc.data();
+        const startsAtMs = row.startsAt?.toMillis?.() ?? null;
+        const endsAtMs = row.endsAt?.toMillis?.() ?? null;
+        return {
+          banner: {
+            id: doc.id,
+            title: String(row.title ?? ""),
+            description: String(row.description ?? ""),
+            image_url: String(row.imageUrl ?? ""),
+            button_text: row.buttonText ? String(row.buttonText) : null,
+            destination_url: row.destinationUrl ? String(row.destinationUrl) : null,
+            display_order: Number(row.displayOrder ?? 0),
+            is_active: Boolean(row.isActive),
+            starts_at: row.startsAt?.toDate?.()?.toISOString?.() ?? null,
+            ends_at: row.endsAt?.toDate?.()?.toISOString?.() ?? null,
+          },
+          startsAtMs,
+          endsAtMs,
+        };
+      })
+      .filter(({ banner, startsAtMs, endsAtMs }) => {
+        if (!banner.image_url) return false;
+        if (startsAtMs !== null && now < startsAtMs) return false;
+        if (endsAtMs !== null && now > endsAtMs) return false;
+        return true;
+      })
+      .sort((a, b) => a.banner.display_order - b.banner.display_order)
+      .map((entry) => entry.banner)
+      .slice(0, limit);
   } catch {
     return [];
   }

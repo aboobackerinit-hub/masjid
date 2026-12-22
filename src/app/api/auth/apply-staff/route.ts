@@ -1,0 +1,83 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { FieldValue } from "firebase-admin/firestore";
+import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
+
+export const runtime = "nodejs";
+
+function sameOrigin(request: NextRequest) {
+  const origin = request.headers.get("origin");
+  return !origin || origin === request.nextUrl.origin;
+}
+
+export async function POST(request: NextRequest) {
+  if (!sameOrigin(request)) {
+    return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
+  }
+  if (!isFirebaseAdminConfigured()) {
+    return NextResponse.json({ error: "Firebase server authentication is not configured." }, { status: 503 });
+  }
+
+  let body: { idToken?: string; role?: string; fullName?: string; phone?: string; notes?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid application request." }, { status: 400 });
+  }
+
+  const role = String(body.role ?? "").trim();
+  const idToken = String(body.idToken ?? "");
+  const fullName = String(body.fullName ?? "").trim().slice(0, 100);
+  const phone = String(body.phone ?? "").trim().slice(0, 30);
+  const notes = String(body.notes ?? "").trim().slice(0, 1000);
+
+  if (!idToken || idToken.length > 20000 || !["tutor", "mentor"].includes(role)) {
+    return NextResponse.json({ error: "Invalid role or token." }, { status: 400 });
+  }
+
+  try {
+    const { auth, db } = getFirebaseAdmin();
+    const decoded = await auth.verifyIdToken(idToken, true);
+    const uid = decoded.uid;
+    const email = typeof decoded.email === "string" ? decoded.email.toLowerCase() : null;
+    if (!email) {
+      return NextResponse.json({ error: "Account email is required." }, { status: 400 });
+    }
+
+    const profileRef = db.collection("profiles").doc(uid);
+    const existing = await profileRef.get();
+    if (existing.exists) {
+      const existingRole = String(existing.data()?.role ?? "");
+      const existingStatus = String(existing.data()?.approvalStatus ?? "");
+      if (["super_admin", "manager"].includes(existingRole) || (["tutor", "mentor"].includes(existingRole) && existingStatus === "approved")) {
+        return NextResponse.json({ error: "This account already holds an approved staff role." }, { status: 409 });
+      }
+    }
+
+    const user = await auth.getUser(uid);
+    const displayName = fullName || user.displayName || email.split("@")[0];
+    await auth.setCustomUserClaims(uid, {
+      ...(user.customClaims ?? {}),
+      role,
+      approvalStatus: "pending",
+      permissions: [],
+    });
+
+    await profileRef.set({
+      uid,
+      displayName,
+      email,
+      role,
+      approvalStatus: "pending",
+      phone: phone || null,
+      applicationNotes: notes || null,
+      permissions: [],
+      createdAt: existing.exists ? (existing.data()?.createdAt ?? FieldValue.serverTimestamp()) : FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+
+    await auth.revokeRefreshTokens(uid);
+    return NextResponse.json({ ok: true, role, approvalStatus: "pending" });
+  } catch {
+    return NextResponse.json({ error: "Could not submit staff application." }, { status: 401 });
+  }
+}

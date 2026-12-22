@@ -57,13 +57,14 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
-  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap, majlisSnap] = await Promise.all([
+  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap] = await Promise.all([
     isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
     isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
     db.collection("enrollments").limit(500).get(),
     db.collection("profiles").doc(identity.uid).get(),
     isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
     db.collection("announcements").where("kind", "==", "live_class").limit(50).get(),
+    isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(100).get(),
   ]);
   const majlisMeetings = majlisSnap.docs
     .filter((doc) => doc.data().isPublished === true)
@@ -147,7 +148,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
     }
   }));
 
-  const assignedStudents: AssignedStudentRow[] = matchingEnrollments.map((doc) => {
+  const enrolledStudents: AssignedStudentRow[] = matchingEnrollments.map((doc) => {
     const row = doc.data();
     const studentUid = String(row.studentUid ?? "");
     const courseId = String(row.courseId ?? "");
@@ -162,6 +163,21 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       state: String(row.state ?? "active"),
     };
   });
+  const enrolledStudentUids = new Set(enrolledStudents.map((s) => s.studentUid));
+  const defaultCourseId = courses[0]?.id ?? "";
+  const defaultCourseTitle = courses[0]?.title ?? "Assigned Course";
+  const directAssignedStudents: AssignedStudentRow[] = (directStudentsSnap?.docs ?? [])
+    .filter((doc) => doc.data().role === "student" && !enrolledStudentUids.has(doc.id))
+    .map((doc) => ({
+      enrollmentId: "direct-" + doc.id,
+      studentUid: doc.id,
+      studentName: String(doc.data().displayName ?? "Student"),
+      studentEmail: String(doc.data().email ?? ""),
+      courseId: defaultCourseId,
+      courseTitle: defaultCourseTitle,
+      state: "active",
+    }));
+  const assignedStudents: AssignedStudentRow[] = [...enrolledStudents, ...directAssignedStudents];
 
   const liveClasses: LiveClassRow[] = liveRows.docs.map((doc) => {
     const row = doc.data();

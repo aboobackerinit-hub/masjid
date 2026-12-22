@@ -37,6 +37,11 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /banners/{bannerId} {
+      allow get, list: if resource.data.isActive == true;
+      allow write: if false;
+    }
+
     match /studyMaterials/{materialId} {
       allow get, list: if resource.data.isPublished == true;
       allow write: if false;

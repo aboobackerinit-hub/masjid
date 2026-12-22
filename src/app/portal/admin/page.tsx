@@ -60,6 +60,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
     <div className="admin-stat-grid">{counts.map(([label, count]) => <article key={String(label)}><span>{label}</span><strong>{count}</strong></article>)}</div>
     <div className="admin-section-head"><div><span className="eyebrow">Site-wide controls</span><h2>All academy workspaces</h2></div><p>Open any role workspace directly: Manager media &amp; academics, Tutor live classes, Mentor oversight, or student catalog.</p></div>
     <div className="admin-control-grid">
+      <Link href="/portal/admin/banners"><span aria-hidden="true">▤</span><div><strong>Homepage Banner Management</strong><small>Upload promotional banners, schedule dates, reorder &amp; preview.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/manager?tab=courses"><span aria-hidden="true">✳</span><div><strong>Manager · Courses &amp; lessons</strong><small>Create courses, assign tutors/mentors, add video &amp; PDF lessons.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/manager?tab=materials"><span aria-hidden="true">▤</span><div><strong>Manager · Videos &amp; PDF library</strong><small>Publish standalone videos, PDFs, and study materials.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/manager?tab=enrollments"><span aria-hidden="true">◎</span><div><strong>Manager · Academic &amp; students</strong><small>Enroll students, assign mentors to tutors and students.</small></div><b aria-hidden="true">→</b></Link>
