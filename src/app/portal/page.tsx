@@ -54,8 +54,18 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
       db.collection("liveClasses").where("status", "==", "live").limit(50).get(),
       getPublishedStudyMaterials(24),
     ]);
+    const studentTutorUid = profile?.tutorUid ? String(profile.tutorUid) : "";
+    const courseTutorById = new Map(courses.map((course) => [course.id, course.tutor_id ? String(course.tutor_id) : ""]));
     activeLiveClasses = liveRows.docs
-      .filter((doc) => !doc.data().courseId || enrolledCourseIds.has(String(doc.data().courseId)))
+      .filter((doc) => {
+        const d = doc.data();
+        const cId = d.courseId ? String(d.courseId) : "";
+        if (cId && !enrolledCourseIds.has(cId)) return false;
+        if (d.studentUid && String(d.studentUid) !== identity.uid) return false;
+        const effectiveTutorUid = studentTutorUid || (cId ? courseTutorById.get(cId) ?? "" : "");
+        if (effectiveTutorUid && d.tutorUid && String(d.tutorUid) !== effectiveTutorUid) return false;
+        return true;
+      })
       .map((doc) => ({
         id: doc.id,
         title: String(doc.data().title ?? "Live Class"),

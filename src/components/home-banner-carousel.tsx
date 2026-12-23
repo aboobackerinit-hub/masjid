@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import type { Banner } from "@/lib/courses";
 
@@ -20,20 +20,64 @@ export function HomeBannerCarousel({
   banners: Banner[];
   announcements: AnnouncementItem[];
 }) {
-  const [index, setIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const count = banners.length;
+  const [trackIndex, setTrackIndex] = useState(count > 1 ? 1 : 0);
+  const [isInstant, setIsInstant] = useState(false);
+  const [touchPaused, setTouchPaused] = useState(false);
   const touchStartX = useRef<number | null>(null);
 
-  const count = banners.length;
-  const currentIndex = count > 0 ? index % count : 0;
+  const realIndex = count <= 1
+    ? 0
+    : trackIndex <= 0
+      ? count - 1
+      : trackIndex >= count + 1
+        ? 0
+        : trackIndex - 1;
+
+  const snapEdgeIfNeeded = useCallback((idx: number) => {
+    if (count <= 1) return;
+    if (idx <= 0) {
+      setIsInstant(true);
+      setTrackIndex(count);
+    } else if (idx >= count + 1) {
+      setIsInstant(true);
+      setTrackIndex(1);
+    }
+  }, [count]);
 
   useEffect(() => {
-    if (count <= 1 || paused) return;
+    setIsInstant(true);
+    setTrackIndex(count > 1 ? 1 : 0);
+  }, [count]);
+
+  useEffect(() => {
+    if (!isInstant) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => setIsInstant(false));
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [isInstant]);
+
+  useEffect(() => {
+    if (count <= 1) return;
+    if (trackIndex <= 0 || trackIndex >= count + 1) {
+      const fallback = setTimeout(() => snapEdgeIfNeeded(trackIndex), 820);
+      return () => clearTimeout(fallback);
+    }
+  }, [count, trackIndex, snapEdgeIfNeeded]);
+
+  useEffect(() => {
+    if (count <= 1 || touchPaused) return;
     const timer = setInterval(() => {
-      setIndex((prev) => (prev + 1) % count);
-    }, 5200);
+      setIsInstant(false);
+      setTrackIndex((prev) => (prev <= 0 ? count - 1 : prev - 1));
+    }, 3400);
     return () => clearInterval(timer);
-  }, [count, paused]);
+  }, [count, touchPaused]);
 
   if (count === 0) {
     if (!announcements.length) return null;
@@ -69,8 +113,25 @@ export function HomeBannerCarousel({
     );
   }
 
-  const goPrev = () => setIndex((prev) => (prev - 1 + count) % count);
-  const goNext = () => setIndex((prev) => (prev + 1) % count);
+  const goLeftToRight = () => {
+    if (count <= 1) return;
+    setIsInstant(false);
+    setTrackIndex((prev) => (prev <= 0 ? count - 1 : prev - 1));
+  };
+
+  const goRightToLeft = () => {
+    if (count <= 1) return;
+    setIsInstant(false);
+    setTrackIndex((prev) => (prev >= count + 1 ? 2 : prev + 1));
+  };
+
+  const trackSlides = count > 1
+    ? [
+        { banner: banners[count - 1], key: `${banners[count - 1].id}-clone-prev` },
+        ...banners.map((banner) => ({ banner, key: banner.id })),
+        { banner: banners[0], key: `${banners[0].id}-clone-next` },
+      ]
+    : [{ banner: banners[0], key: banners[0].id }];
 
   const renderCta = (banner: Banner) => {
     if (!banner.destination_url) return null;
@@ -93,10 +154,8 @@ export function HomeBannerCarousel({
     <section
       className="home-banner-section"
       aria-label="Academy highlights"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
       onTouchStart={(event) => {
-        setPaused(true);
+        setTouchPaused(true);
         touchStartX.current = event.touches[0]?.clientX ?? null;
       }}
       onTouchEnd={(event) => {
@@ -104,24 +163,29 @@ export function HomeBannerCarousel({
         const endX = event.changedTouches[0]?.clientX ?? null;
         if (startX !== null && endX !== null && count > 1) {
           const diff = startX - endX;
-          if (diff > 40) goNext();
-          else if (diff < -40) goPrev();
+          if (diff > 40) goRightToLeft();
+          else if (diff < -40) goLeftToRight();
         }
         touchStartX.current = null;
-        setPaused(false);
+        setTouchPaused(false);
       }}
     >
       <div className="home-container">
         <div className="home-banner-viewport">
           <div
             className="home-banner-track"
+            onTransitionEnd={(event) => {
+              if (event.target === event.currentTarget && event.propertyName === "transform") {
+                snapEdgeIfNeeded(trackIndex);
+              }
+            }}
             style={{
-              transform: count > 1 ? `translateX(-${currentIndex * 100}%)` : "none",
-              transition: count > 1 ? "transform .55s cubic-bezier(.22,.61,.36,1)" : "none",
+              transform: count > 1 ? `translateX(-${trackIndex * 100}%)` : "none",
+              transition: !isInstant && count > 1 ? "transform .75s cubic-bezier(.22,.61,.36,1)" : "none",
             }}
           >
-            {banners.map((banner) => (
-              <article className="home-banner-slide" key={banner.id}>
+            {trackSlides.map(({ banner, key }) => (
+              <article className="home-banner-slide" key={key}>
                 <img className="home-banner-img" src={banner.image_url} alt={banner.title} />
                 <div className="home-banner-overlay" />
                 <div className="home-banner-content">
@@ -139,7 +203,7 @@ export function HomeBannerCarousel({
               <button
                 type="button"
                 className="home-banner-arrow home-banner-prev"
-                onClick={goPrev}
+                onClick={goLeftToRight}
                 aria-label="Previous banner"
               >
                 ‹
@@ -147,7 +211,7 @@ export function HomeBannerCarousel({
               <button
                 type="button"
                 className="home-banner-arrow home-banner-next"
-                onClick={goNext}
+                onClick={goRightToLeft}
                 aria-label="Next banner"
               >
                 ›
@@ -158,10 +222,13 @@ export function HomeBannerCarousel({
                     key={banner.id}
                     type="button"
                     role="tab"
-                    aria-selected={idx === currentIndex}
+                    aria-selected={idx === realIndex}
                     aria-label={`View banner ${idx + 1}: ${banner.title}`}
-                    className={`home-banner-dot${idx === currentIndex ? " active" : ""}`}
-                    onClick={() => setIndex(idx)}
+                    className={`home-banner-dot${idx === realIndex ? " active" : ""}`}
+                    onClick={() => {
+                      setIsInstant(false);
+                      setTrackIndex(idx + 1);
+                    }}
                   />
                 ))}
               </div>

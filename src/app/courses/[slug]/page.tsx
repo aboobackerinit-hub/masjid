@@ -30,17 +30,31 @@ export default async function CourseDetailsPage({ params }: { params: Promise<{ 
   if (!courseDoc) notFound();
   const course = mapFirebaseCourse(courseDoc.id, courseDoc.data());
   const enrollment = identity ? await db.collection("enrollments").doc(identity.uid + "_" + course.id).get() : null;
+  const studentProfile = identity && identity.role === "student" ? await db.collection("profiles").doc(identity.uid).get() : null;
+  const assignedTutorUid = String(studentProfile?.data()?.tutorUid ?? "");
   const isEnrolled = enrollment?.data()?.state === "active";
   const isOwner = identity?.uid === course.tutor_id;
   const isStaff = Boolean(identity && ["super_admin", "manager", "mentor"].includes(identity.role) && identity.approvalStatus === "approved");
   if (course.state !== "published" && !isEnrolled && !isOwner && !isStaff) notFound();
   const [moduleSnapshots, liveSnapshot] = await Promise.all([
     db.collection("courses").doc(course.id).collection("modules").get(),
-    db.collection("liveClasses").where("courseId", "==", course.id).where("status", "==", "live").limit(5).get(),
+    db.collection("liveClasses").where("courseId", "==", course.id).where("status", "==", "live").limit(25).get(),
   ]);
   const hasCourseAccess = (course.state === "published" && Number(course.price_inr) === 0) || isEnrolled || isOwner || isStaff;
   const activeLiveClasses = hasCourseAccess
-    ? liveSnapshot.docs.map((doc) => ({ id: doc.id, title: String(doc.data().title ?? "Live Class"), meetingUrl: String(doc.data().meetingUrl ?? "") }))
+    ? liveSnapshot.docs
+        .filter((doc) => {
+          const d = doc.data();
+          if (identity?.role === "student") {
+            if (d.studentUid && String(d.studentUid) !== identity.uid) return false;
+            const effectiveTutorUid = assignedTutorUid || (course.tutor_id ? String(course.tutor_id) : "");
+            if (effectiveTutorUid && d.tutorUid && String(d.tutorUid) !== effectiveTutorUid) return false;
+          } else if (identity?.role === "tutor" && d.tutorUid && String(d.tutorUid) !== identity.uid) {
+            return false;
+          }
+          return true;
+        })
+        .map((doc) => ({ id: doc.id, title: String(doc.data().title ?? "Live Class"), meetingUrl: String(doc.data().meetingUrl ?? "") }))
     : [];
   const introEmbed = hasCourseAccess ? getVideoEmbedUrl(course.intro_video_url) : null;
   const modules = await Promise.all(moduleSnapshots.docs.map(async (moduleDoc) => {
@@ -72,7 +86,17 @@ export default async function CourseDetailsPage({ params }: { params: Promise<{ 
         <Link className="back-link" href="/courses">← All courses</Link>
         <div className="course-detail-grid">
           <div className="course-detail-main">
-            <div className="detail-art">{course.thumbnail_url && <img src={course.thumbnail_url} alt="" /> }<span className="course-art-orbit" /><span className="detail-art-letter">{course.title.charAt(0).toUpperCase()}</span><span className="detail-art-tag">MASJID ACADEMY · GUIDED LEARNING</span></div>
+            <div className="detail-art">
+              {course.thumbnail_url ? (
+                <img className="course-art-image" src={course.thumbnail_url} alt={course.title} />
+              ) : (
+                <>
+                  <span className="course-art-orbit" />
+                  <span className="detail-art-letter">{course.title.charAt(0).toUpperCase()}</span>
+                  <span className="detail-art-tag">MASJID ACADEMY · GUIDED LEARNING</span>
+                </>
+              )}
+            </div>
             <div className="course-detail-copy"><div className="course-meta"><span>{course.category?.name || course.level}</span><span className="meta-dot" /><span>{course.language}</span></div><h1>{course.title}</h1>{course.subtitle && <p className="course-detail-subtitle">{course.subtitle}</p>}<p className="detail-summary">{course.summary}</p>{course.instructor_name && <p className="course-detail-tutor">Tutor · <strong>{course.instructor_name}</strong></p>}<div className="detail-description">{course.description ? <p>{course.description}</p> : <p>Learn step by step with a clear curriculum, thoughtful guidance, and lessons you can return to at your own pace.</p>}{course.schedule_access && <p><strong>Schedule &amp; access:</strong> {course.schedule_access}</p>}</div>
               {activeLiveClasses.length > 0 && <div className="course-live-alert">{activeLiveClasses.map((live) => <div className="live-class-card" key={live.id}><div><span className="state-pill state-live">LIVE CLASS NOW</span><h3>{live.title}</h3></div><a className="button button-primary" href={`/api/classroom/redirect?id=${live.id}`} target="_blank" rel="noopener noreferrer">Join live class <span aria-hidden="true">↗</span></a></div>)}</div>}
               {hasCourseAccess && (introEmbed || course.syllabus_pdf_url) && <div className="course-media-box">

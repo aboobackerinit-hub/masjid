@@ -110,12 +110,18 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .course-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; }
 .course-card { overflow: hidden; border: 1px solid #e4ebe5; border-radius: 10px; background: #fff; transition: transform .22s ease, box-shadow .22s ease, border-color .22s ease; }
 .course-card:hover { transform: translateY(-4px); border-color: #cfdfd2; box-shadow: var(--shadow); }
-.course-art { position: relative; min-height: 175px; display: grid; place-items: center; overflow: hidden; background: linear-gradient(145deg, #ecf5ed, #d8ebdc); }
+.course-art { position: relative; min-height: 190px; display: grid; place-items: center; overflow: hidden; background: linear-gradient(145deg, #ecf5ed, #d8ebdc); }
 .course-art::before { position: absolute; content: ""; width: 152px; height: 152px; left: 50%; top: 58%; border: 1px solid #b8d2bd; border-radius: 50% 50% 0 0; transform: translate(-50%, -50%); }
 .course-art::after { position: absolute; content: ""; left: 50%; bottom: 0; width: 92px; height: 115px; border: 1px solid rgb(92 142 104 / 48%); border-bottom: 0; border-radius: 48px 48px 0 0; background: rgb(255 255 255 / 22%); transform: translateX(-50%); }
 .course-art-orbit { position: absolute; width: 190px; height: 190px; left: 50%; top: 53%; border: 1px dashed rgb(94 144 105 / 56%); border-radius: 50%; transform: translate(-50%, -50%); }
 .course-art-label { position: absolute; z-index: 2; left: 15px; top: 14px; padding: 5px 9px; border: 1px solid rgb(255 255 255 / 78%); border-radius: 30px; color: #466c50; background: rgb(255 255 255 / 70%); font-size: 9px; font-weight: 650; }
 .course-art-index { position: relative; z-index: 3; margin-top: 20px; color: #3c7550; font-family: var(--serif); font-size: 43px; }
+.course-art-image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+.course-art:has(.course-art-image) { min-height: 190px; }
+.course-art:has(.course-art-image)::before,
+.course-art:has(.course-art-image)::after,
+.detail-art:has(> img)::before,
+.detail-art:has(> img)::after { display: none; }
 .course-card-content { padding: 20px 20px 21px; }
 .course-meta { display: flex; align-items: center; gap: 8px; color: #718078; font-size: 10px; }
 .meta-dot { width: 3px; height: 3px; border-radius: 50%; background: #91a498; }
@@ -529,7 +535,7 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
   .section-heading h2, .philosophy-intro h2 { font-size: 33px; }
   .course-grid { grid-template-columns: 1fr; gap: 14px; }
   .course-card { display: grid; grid-template-columns: 115px 1fr; min-height: 154px; }
-  .course-art { min-height: 100%; }
+  .course-art, .course-art:has(.course-art-image) { min-height: 100%; }
   .course-art::before { width: 100px; height: 100px; }
   .course-art::after { width: 58px; height: 77px; }
   .course-art-orbit { width: 130px; height: 130px; }
@@ -1123,6 +1129,53 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 .editorial-page .about-cta a.button-primary:hover { color: #ffffff !important; background: #116d3d !important; }
 
 body:has(.tutor-dash-page) .site-header .header-actions { display: none !important; }
+.course-card { background: #ffffff !important; border-color: #dcebe0 !important; color: #123b28 !important; box-shadow: 0 10px 26px rgb(20 64 38 / 5%) !important; transition: transform .36s cubic-bezier(.22, 1, .36, 1), box-shadow .36s cubic-bezier(.22, 1, .36, 1), border-color .28s ease !important; will-change: transform; -webkit-tap-highlight-color: transparent; }
+.course-card:hover,
+.course-card:focus-within { transform: translateY(-8px) scale(1.015) !important; border-color: #7cc08e !important; box-shadow: 0 22px 46px rgb(11 81 53 / 14%) !important; }
+.course-card:active { transform: translateY(-2px) scale(.972) !important; border-color: #16834a !important; box-shadow: 0 10px 22px rgb(11 81 53 / 12%) !important; transition-duration: .12s !important; }
+.course-card .course-art-image { transition: transform .55s cubic-bezier(.22, 1, .36, 1); }
+.course-card:hover .course-art-image,
+.course-card:focus-within .course-art-image,
+.course-card:active .course-art-image { transform: scale(1.06); }
+.course-card .course-art-orbit { border-color: rgb(94 144 105 / 56%) !important; transition: transform .6s cubic-bezier(.22, 1, .36, 1); }
+.course-card:hover .course-art-orbit,
+.course-card:active .course-art-orbit { transform: translate(-50%, -50%) rotate(24deg) scale(1.07); }
+.course-card .course-art-index { color: #3c7550 !important; transition: transform .35s cubic-bezier(.34, 1.56, .64, 1); }
+.course-card:hover .course-art-index,
+.course-card:active .course-art-index { transform: translateY(-4px) scale(1.08); }
+.course-card .course-art { background: linear-gradient(145deg, #ecf5ed, #d8ebdc) !important; }
+.course-card .course-art::before { border-color: #b8d2bd !important; }
+.course-card .course-art::after { border-color: rgb(92 142 104 / 48%) !important; background: rgb(255 255 255 / 26%) !important; }
+.course-card .course-art-label { border-color: rgb(255 255 255 / 88%) !important; color: #2d6241 !important; background: rgb(255 255 255 / 88%) !important; }
+.course-card .course-meta { color: #607568 !important; }
+.course-card .meta-dot { background: #9bb1a3 !important; }
+.course-card h3,
+.course-card h3 a { color: #123b28 !important; }
+.course-card h3 a:hover { color: #16834a !important; }
+.course-card .course-subtitle { color: #16834a !important; }
+.course-card .course-card-content > p { color: #4c6657 !important; }
+.course-card .course-instructor { color: #5d7265 !important; }
+.course-card .text-link { color: #16834a !important; }
+.course-card .course-card-actions .button-primary { background: #16834a !important; color: #ffffff !important; }
+.course-card .course-card-actions .button-primary:hover { background: #116d3d !important; color: #ffffff !important; }
+.course-card .course-card-actions .button-primary span { color: #ffffff !important; display: inline-block; transition: transform .24s cubic-bezier(.22, 1, .36, 1); }
+.course-card:hover .course-card-actions .button-primary span,
+.course-card:active .course-card-actions .button-primary span { transform: translateX(4px); }
+@media (min-width: 681px) {
+  .course-card { display: flex; flex-direction: column; }
+  .course-card-content { display: flex; flex-direction: column; flex: 1; }
+  .course-card-actions, .course-card .text-link { margin-top: auto; padding-top: 6px; }
+}
+.catalog-page { background: linear-gradient(180deg, #f5faf6, #ffffff 300px) !important; color: #123b28 !important; }
+.catalog-page .catalog-search,
+.catalog-page .select-wrap,
+.catalog-page .empty-catalog { background: #ffffff !important; border-color: #dcebe0 !important; color: #123b28 !important; }
+.catalog-page .catalog-search input,
+.catalog-page .select-wrap select { color: #123b28 !important; }
+.catalog-page .catalog-result-line,
+.catalog-page .empty-catalog p { color: #5d7265 !important; }
+.catalog-page .empty-catalog h2 { color: #123b28 !important; }
+.catalog-page .button-primary { background: #16834a !important; color: #ffffff !important; }
 .portal-page,
 .course-detail-page,
 .tutor-dash-page { background: #f4fbf6 !important; color: #123b28 !important; }
@@ -1209,8 +1262,10 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 .tutor-dash-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .tutor-dash-section { display: flex; flex-direction: column; gap: 14px; }
 .tutor-card-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-.tutor-grid-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 26px rgb(20 64 38 / 4%); display: flex; flex-direction: column; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }
-.tutor-grid-card-clickable:hover { transform: translateY(-2px); border-color: #16834a !important; box-shadow: 0 14px 32px rgb(22 131 74 / 12%) !important; }
+.tutor-grid-card { overflow: hidden; border: 1px solid var(--line); border-radius: 16px; background: var(--paper); box-shadow: 0 10px 26px rgb(20 64 38 / 4%); display: flex; flex-direction: column; transition: transform .34s cubic-bezier(.22, 1, .36, 1), box-shadow .34s cubic-bezier(.22, 1, .36, 1), border-color .24s ease; will-change: transform; -webkit-tap-highlight-color: transparent; }
+.tutor-grid-card-clickable:hover,
+.tutor-grid-card-clickable:focus-within { transform: translateY(-6px) scale(1.014); border-color: #16834a !important; box-shadow: 0 18px 38px rgb(22 131 74 / 15%) !important; }
+.tutor-grid-card-clickable:active { transform: translateY(-2px) scale(.975); border-color: #16834a !important; transition-duration: .12s; }
 .tutor-grid-card-link { display: flex; flex-direction: column; flex: 1; text-decoration: none; color: inherit; }
 .tutor-waiting-pill { display: inline-flex; align-items: center; justify-content: center; width: 100%; min-height: 36px; padding: 0 12px; border: 1px dashed #b8d6c0; border-radius: 7px; color: #4c6657 !important; background: #f4fbf6; font-size: 11px; font-weight: 650; text-align: center; }
 .tutor-grid-card-banner { position: relative; min-height: 112px; display: flex; align-items: flex-start; justify-content: space-between; padding: 14px; background: linear-gradient(135deg, #e7f6ec, #c8ebd4); }
@@ -1230,7 +1285,7 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 /* Dynamic Homepage Image Banner Carousel & Super Admin Banner Manager */
 .home-banner-section { padding-block: 26px 10px; background: #ffffff; }
 .home-banner-viewport { position: relative; overflow: hidden; border-radius: 16px; border: 1px solid #d9e9dd; background: #f4fbf6; box-shadow: 0 16px 40px rgb(11 81 53 / 9%); }
-.home-banner-track { display: flex; width: 100%; }
+.home-banner-track { display: flex; width: 100%; will-change: transform; }
 .home-banner-slide { position: relative; flex: 0 0 100%; min-width: 100%; min-height: 290px; display: flex; align-items: center; overflow: hidden; }
 .home-banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .home-banner-overlay { position: absolute; inset: 0; background: linear-gradient(96deg, rgb(11 81 53 / 90%) 0%, rgb(11 81 53 / 72%) 46%, rgb(11 81 53 / 18%) 100%); }

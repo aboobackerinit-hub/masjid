@@ -22,10 +22,29 @@ export default async function ClassroomPage({ params }: { params: Promise<{ id: 
   const data = liveDoc.data() ?? {};
 
   const courseId = data.courseId ? String(data.courseId) : null;
+  const roomTutorUid = data.tutorUid ? String(data.tutorUid) : "";
   const isStaff = ["super_admin", "manager", "mentor", "tutor"].includes(identity.role);
-  if (!isStaff && courseId) {
-    const enrollment = await db.collection("enrollments").doc(`${identity.uid}_${courseId}`).get();
-    if (!enrollment.exists || enrollment.data()?.state !== "active") {
+  if (identity.role === "tutor" && roomTutorUid && roomTutorUid !== identity.uid) {
+    redirect("/portal/teaching");
+  }
+  if (!isStaff) {
+    let courseDefaultTutorUid = "";
+    if (courseId) {
+      const [enrollment, courseSnap] = await Promise.all([
+        db.collection("enrollments").doc(`${identity.uid}_${courseId}`).get(),
+        db.collection("courses").doc(courseId).get(),
+      ]);
+      if (!enrollment.exists || enrollment.data()?.state !== "active") {
+        redirect("/portal");
+      }
+      courseDefaultTutorUid = String(courseSnap.data()?.tutorUid ?? "");
+    }
+    if (data.studentUid && String(data.studentUid) !== identity.uid) {
+      redirect("/portal");
+    }
+    const studentProfile = await db.collection("profiles").doc(identity.uid).get();
+    const effectiveTutorUid = String(studentProfile.data()?.tutorUid ?? "") || courseDefaultTutorUid;
+    if (effectiveTutorUid && roomTutorUid && effectiveTutorUid !== roomTutorUid) {
       redirect("/portal");
     }
   }

@@ -134,11 +134,18 @@ export async function startLiveClassAction(formData: FormData) {
     const courseDoc = await db.collection("courses").doc(courseId).get();
     if (!courseDoc.exists) redirect("/portal/teaching?error=live");
     const data = courseDoc.data() ?? {};
-    if (identity.role !== "super_admin" && data.tutorUid !== identity.uid) redirect("/portal/teaching?error=live");
+    let authorized = identity.role === "super_admin" || data.tutorUid === identity.uid;
+    if (!authorized) {
+      const assignedSnap = await db.collection("profiles").where("tutorUid", "==", identity.uid).limit(200).get();
+      const sIds = assignedSnap.docs.filter((d) => d.data().role === "student").map((d) => d.id);
+      const enrollmentSnaps = await Promise.all(sIds.map((sId) => db.collection("enrollments").doc(`${sId}_${courseId}`).get()));
+      authorized = enrollmentSnaps.some((snap) => snap.exists && snap.data()?.state === "active");
+    }
+    if (!authorized) redirect("/portal/teaching?error=live");
     courseTitle = String(data.title ?? courseTitle);
-    tutorUid = String(data.tutorUid ?? identity.uid);
-    tutorName = String(data.instructorName || identity.displayName);
-    mentorUid = data.mentorUid ? String(data.mentorUid) : null;
+    tutorUid = identity.role === "tutor" ? identity.uid : String(data.tutorUid ?? identity.uid);
+    tutorName = identity.role === "tutor" ? identity.displayName : String(data.instructorName || identity.displayName);
+    mentorUid = identity.role === "tutor" ? null : (data.mentorUid ? String(data.mentorUid) : null);
     roomBase = slugify(courseTitle) || courseId.slice(0, 12);
   }
 

@@ -8,8 +8,8 @@ import { getFirebaseClient } from "@/lib/firebase/client";
 type JoinRole = "student" | "tutor" | "mentor";
 
 export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRole }) {
+  const role: JoinRole = initialRole;
   const router = useRouter();
-  const [role, setRole] = useState<JoinRole>(initialRole);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -89,11 +89,6 @@ export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRo
 
   return (
     <form onSubmit={submit} className="auth-form">
-      <div className="register-role-switch" role="group" aria-label="Choose account type">
-        <button type="button" className={role === "student" ? "active" : ""} onClick={() => setRole("student")}>Student</button>
-        <button type="button" className={role === "tutor" ? "active" : ""} onClick={() => setRole("tutor")}>Apply as Tutor</button>
-        <button type="button" className={role === "mentor" ? "active" : ""} onClick={() => setRole("mentor")}>Apply as Mentor</button>
-      </div>
       <label>Full name<input name="fullName" type="text" autoComplete="name" required minLength={2} maxLength={100} placeholder="Your name" /></label>
       <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} placeholder="you@example.com" /></label>
       <label>Password<input name="password" type="password" autoComplete="new-password" required minLength={6} aria-describedby="password-help" placeholder="At least 6 characters" /><small id="password-help">Use 6 or more characters.</small></label>

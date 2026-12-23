@@ -4,7 +4,6 @@ import { LogoutButton } from "@/components/logout-button";
 import { endLiveClassAction, saveTutorBankDetailsAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
-import { formatPrice } from "@/lib/courses";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +11,8 @@ type LiveClassRow = {
   id: string;
   courseId: string | null;
   courseTitle: string;
+  studentUid: string | null;
+  groupId: string | null;
   title: string;
   meetingUrl: string;
   status: string;
@@ -57,15 +58,53 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
-  const [courseRows, liveRows, allEnrollments, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap] = await Promise.all([
+  const [courseRows, liveRows, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap] = await Promise.all([
     isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
     isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
-    db.collection("enrollments").limit(500).get(),
     db.collection("profiles").doc(identity.uid).get(),
     isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
     db.collection("announcements").where("kind", "==", "live_class").limit(50).get(),
-    isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(100).get(),
+    isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(200).get(),
   ]);
+  const directStudentDocs = (directStudentsSnap?.docs ?? []).filter((doc) => doc.data().role === "student");
+  const directStudentIds = directStudentDocs.map((doc) => doc.id);
+  const directCourseIdSet = new Set(courseRows.docs.map((doc) => doc.id));
+
+  const enrollmentMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
+  if (isSuperAdmin) {
+    const snap = await db.collection("enrollments").limit(500).get();
+    snap.docs.forEach((doc) => enrollmentMap.set(doc.id, doc));
+  } else {
+    const chunkQueries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
+    for (let i = 0; i < directStudentIds.length; i += 30) {
+      chunkQueries.push(db.collection("enrollments").where("studentUid", "in", directStudentIds.slice(i, i + 30)).get());
+    }
+    const directCourseIds = Array.from(directCourseIdSet);
+    for (let i = 0; i < directCourseIds.length; i += 30) {
+      chunkQueries.push(db.collection("enrollments").where("courseId", "in", directCourseIds.slice(i, i + 30)).get());
+    }
+    const snaps = await Promise.all(chunkQueries);
+    snaps.forEach((snap) => snap.docs.forEach((doc) => enrollmentMap.set(doc.id, doc)));
+  }
+
+  const courseDocMap = new Map<string, FirebaseFirestore.DocumentSnapshot>(courseRows.docs.map((doc) => [doc.id, doc]));
+  if (!isSuperAdmin && directStudentIds.length > 0) {
+    const directStudentIdSet = new Set(directStudentIds);
+    const missingCourseIds = new Set<string>();
+    enrollmentMap.forEach((doc) => {
+      const d = doc.data();
+      const sUid = String(d.studentUid ?? "");
+      const cId = String(d.courseId ?? "");
+      const state = String(d.state ?? "active");
+      if (directStudentIdSet.has(sUid) && cId && state !== "expired" && !courseDocMap.has(cId)) {
+        missingCourseIds.add(cId);
+      }
+    });
+    const extraCourses = await Promise.all(Array.from(missingCourseIds).map((cId) => db.collection("courses").doc(cId).get()));
+    extraCourses.forEach((doc) => {
+      if (doc.exists) courseDocMap.set(doc.id, doc);
+    });
+  }
   const majlisMeetings = majlisSnap.docs
     .filter((doc) => doc.data().isPublished === true)
     .map((doc, idx) => {
@@ -110,8 +149,8 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   const totalReceived = remunerations.filter((r) => r.status === "received").reduce((sum, r) => sum + r.amountInr, 0);
   const totalPending = remunerations.filter((r) => r.status !== "received").reduce((sum, r) => sum + r.amountInr, 0);
 
-  const courses = await Promise.all(courseRows.docs.map(async (courseDoc) => {
-    const row = courseDoc.data();
+  const courses = await Promise.all(Array.from(courseDocMap.values()).map(async (courseDoc) => {
+    const row = courseDoc.data() ?? {};
     const modulesSnapshot = await courseDoc.ref.collection("modules").get();
     const modules = await Promise.all(modulesSnapshot.docs.map(async (moduleDoc) => {
       const module = moduleDoc.data();
@@ -129,6 +168,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
     }));
     return {
       id: courseDoc.id, title: String(row.title ?? ""), slug: String(row.slug ?? ""),
+      tutorUid: row.tutorUid ? String(row.tutorUid) : "",
       summary: String(row.summary ?? ""), state: String(row.state ?? "draft"), priceInr: Number(row.priceInr ?? 0),
       introVideoUrl: row.introVideoUrl ? String(row.introVideoUrl) : null,
       syllabusPdfUrl: row.syllabusPdfUrl ? String(row.syllabusPdfUrl) : null,
@@ -138,43 +178,68 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   courses.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
 
   const courseById = new Map(courses.map((course) => [course.id, course]));
-  const matchingEnrollments = allEnrollments.docs.filter((doc) => courseById.has(String(doc.data().courseId ?? "")));
+  const matchingEnrollments = Array.from(enrollmentMap.values()).filter((doc) => {
+    const courseId = String(doc.data().courseId ?? "");
+    const state = String(doc.data().state ?? "active");
+    return courseById.has(courseId) && state !== "expired";
+  });
   const studentUids = Array.from(new Set(matchingEnrollments.map((doc) => String(doc.data().studentUid ?? "")).filter(Boolean)));
-  const studentProfiles = new Map<string, { name: string; email: string }>();
-  await Promise.all(studentUids.map(async (uid) => {
+  const studentProfiles = new Map<string, { name: string; email: string; tutorUid: string }>();
+  directStudentDocs.forEach((doc) => {
+    const d = doc.data();
+    studentProfiles.set(doc.id, {
+      name: String(d.displayName ?? "Student"),
+      email: String(d.email ?? ""),
+      tutorUid: String(d.tutorUid ?? ""),
+    });
+  });
+  await Promise.all(studentUids.filter((uid) => !studentProfiles.has(uid)).map(async (uid) => {
     const snap = await db.collection("profiles").doc(uid).get();
     if (snap.exists) {
-      studentProfiles.set(uid, { name: String(snap.data()?.displayName ?? "Student"), email: String(snap.data()?.email ?? "") });
+      const d = snap.data() ?? {};
+      studentProfiles.set(uid, {
+        name: String(d.displayName ?? "Student"),
+        email: String(d.email ?? ""),
+        tutorUid: String(d.tutorUid ?? ""),
+      });
     }
   }));
 
-  const enrolledStudents: AssignedStudentRow[] = matchingEnrollments.map((doc) => {
-    const row = doc.data();
-    const studentUid = String(row.studentUid ?? "");
-    const courseId = String(row.courseId ?? "");
-    const student = studentProfiles.get(studentUid);
-    return {
-      enrollmentId: doc.id,
-      studentUid,
-      studentName: student?.name ?? "Student",
-      studentEmail: student?.email ?? "",
-      courseId,
-      courseTitle: courseById.get(courseId)?.title ?? "Course",
-      state: String(row.state ?? "active"),
-    };
-  });
+  const enrolledStudents: AssignedStudentRow[] = matchingEnrollments
+    .filter((doc) => {
+      if (isSuperAdmin) return true;
+      const row = doc.data();
+      const studentUid = String(row.studentUid ?? "");
+      const courseId = String(row.courseId ?? "");
+      const studentTutorUid = studentProfiles.get(studentUid)?.tutorUid ?? "";
+      const courseTutorUid = courseById.get(courseId)?.tutorUid ?? "";
+      return studentTutorUid === identity.uid || (!studentTutorUid && courseTutorUid === identity.uid);
+    })
+    .map((doc) => {
+      const row = doc.data();
+      const studentUid = String(row.studentUid ?? "");
+      const courseId = String(row.courseId ?? "");
+      const student = studentProfiles.get(studentUid);
+      return {
+        enrollmentId: doc.id,
+        studentUid,
+        studentName: student?.name ?? "Student",
+        studentEmail: student?.email ?? "",
+        courseId,
+        courseTitle: courseById.get(courseId)?.title ?? "Course",
+        state: String(row.state ?? "active"),
+      };
+    });
   const enrolledStudentUids = new Set(enrolledStudents.map((s) => s.studentUid));
-  const defaultCourseId = courses[0]?.id ?? "";
-  const defaultCourseTitle = courses[0]?.title ?? "Assigned Course";
-  const directAssignedStudents: AssignedStudentRow[] = (directStudentsSnap?.docs ?? [])
-    .filter((doc) => doc.data().role === "student" && !enrolledStudentUids.has(doc.id))
+  const directAssignedStudents: AssignedStudentRow[] = directStudentDocs
+    .filter((doc) => !enrolledStudentUids.has(doc.id))
     .map((doc) => ({
       enrollmentId: "direct-" + doc.id,
       studentUid: doc.id,
       studentName: String(doc.data().displayName ?? "Student"),
       studentEmail: String(doc.data().email ?? ""),
-      courseId: defaultCourseId,
-      courseTitle: defaultCourseTitle,
+      courseId: "",
+      courseTitle: "Course pending assignment",
       state: "active",
     }));
   const assignedStudents: AssignedStudentRow[] = [...enrolledStudents, ...directAssignedStudents];
@@ -185,6 +250,8 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       id: doc.id,
       courseId: row.courseId ? String(row.courseId) : null,
       courseTitle: String(row.courseTitle ?? "Live Class"),
+      studentUid: row.studentUid ? String(row.studentUid) : null,
+      groupId: row.groupId ? String(row.groupId) : null,
       title: String(row.title ?? "Live Class Session"),
       meetingUrl: String(row.meetingUrl ?? ""),
       status: String(row.status ?? "live"),
@@ -251,8 +318,8 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                   <h3>{course.title}</h3>
                   <p>{course.summary || "Structured lessons and live guidance."}</p>
                   <div className="tutor-grid-meta">
-                    <span>{formatPrice(course.priceInr)}</span>
-                    <span>{course.modules.length} modules · {lessonCount} lessons · {courseStudents.length} students</span>
+                    <span>{courseStudents.length} {courseStudents.length === 1 ? "student" : "students"}</span>
+                    <span>{course.modules.length} modules · {lessonCount} lessons</span>
                   </div>
                 </div>
               </Link>
@@ -275,7 +342,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
             ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.pdfUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.pdfUrl! }))),
           ];
           const baseHref = `/portal/teaching?tab=course&courseId=${activeCourse.id}`;
-          const activeCourseLive = activeLiveClasses.find((live) => live.courseId === activeCourse.id);
+          const activeCourseLive = activeLiveClasses.find((live) => live.courseId === activeCourse.id && !live.studentUid);
           const sectionLabels: Record<string, string> = {
             students: "Enrolled Students",
             videos: "Course Videos",
@@ -319,12 +386,15 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
               <div className="tutor-table-wrap">
                 <div className="tutor-table-header"><h3>Individual Students</h3></div>
                 <table className="tutor-table"><thead><tr><th>Sl No</th><th>Student</th><th>Class Type</th><th>Action</th></tr></thead><tbody>
-                  {courseStudents.length ? courseStudents.map((s, idx) => <tr key={s.enrollmentId}>
-                    <td>{idx + 1}</td>
-                    <td><strong>{s.studentName}</strong></td>
-                    <td><span className={"state-pill state-" + s.state}>Individual</span></td>
-                    <td><a className="button button-primary button-xs" href={activeCourseLive ? `/api/classroom/redirect?id=${activeCourseLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
-                  </tr>) : <tr><td colSpan={4} style={{ textAlign: "center", padding: "20px" }}>No individual students enrolled yet.</td></tr>}
+                  {courseStudents.length ? courseStudents.map((s, idx) => {
+                    const studentLive = activeLiveClasses.find((live) => live.courseId === activeCourse.id && live.studentUid === s.studentUid);
+                    return <tr key={s.enrollmentId}>
+                      <td>{idx + 1}</td>
+                      <td><strong>{s.studentName}</strong></td>
+                      <td><span className={"state-pill state-" + s.state}>Individual</span></td>
+                      <td><a className="button button-primary button-xs" href={studentLive ? `/api/classroom/redirect?id=${studentLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}&studentUid=${s.studentUid}`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
+                    </tr>;
+                  }) : <tr><td colSpan={4} style={{ textAlign: "center", padding: "20px" }}>No individual students enrolled yet.</td></tr>}
                 </tbody></table>
               </div>
               <div className="tutor-table-wrap">
@@ -334,7 +404,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
                     <td>1</td>
                     <td><strong>{courseStudents.length ? courseStudents.map((s) => s.studentName).join(", ") : `${activeCourse.title} · Batch 1`}</strong></td>
                     <td>{courseStudents.length ? `${courseStudents.length} active` : "None"}</td>
-                    <td><a className="button button-primary button-xs" href={activeCourseLive ? `/api/classroom/redirect?id=${activeCourseLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
+                    <td><a className="button button-primary button-xs" href={activeCourseLive ? `/api/classroom/redirect?id=${activeCourseLive.id}` : `/api/classroom/redirect?courseId=${activeCourse.id}&groupId=batch`} target="_blank" rel="noopener noreferrer">Join Class ↗</a></td>
                   </tr>
                 </tbody></table>
               </div>
@@ -386,8 +456,8 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           <div className="tutor-info-banner">Reports can be submitted on Sundays (or anytime for weekly review).</div>
           {params.saved === "taqreer" && <p className="form-notice form-success" role="status">Taqreer report submitted.</p>}
           {params.error === "taqreer" && <p className="form-notice form-error" role="alert">Enter portions covered before submitting.</p>}
-          {assignedStudents.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Course</th><th>Attendance</th><th>Portions Covered</th><th>Remarks</th><th>Action</th></tr></thead><tbody>
-            {assignedStudents.map((item) => <tr key={"tq-" + item.enrollmentId}>
+          {enrolledStudents.length ? <div className="tutor-table-wrap"><table className="tutor-table"><thead><tr><th>Student Name</th><th>Course</th><th>Attendance</th><th>Portions Covered</th><th>Remarks</th><th>Action</th></tr></thead><tbody>
+            {enrolledStudents.map((item) => <tr key={"tq-" + item.enrollmentId}>
               <td><strong>{item.studentName}</strong></td>
               <td>{item.courseTitle}</td>
               <td colSpan={4}>
