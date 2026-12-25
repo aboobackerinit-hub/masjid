@@ -6,7 +6,8 @@ export const metadata: Metadata = { title: "Study materials" };
 export const dynamic = "force-dynamic";
 
 export default async function StudyMaterialsPage() {
-  const { materials, configured } = await getPublishedStudyMaterials();
+  const { materials: rawMaterials, configured } = await getPublishedStudyMaterials();
+  const materials = rawMaterials.filter((item) => !item.course_id);
 
   return <section className="section"><div className="shell">
     <div className="page-intro"><span className="eyebrow">A library to return to</span><h1>Study materials for <em>your journey.</em></h1><p>Find supporting PDFs, recorded lessons, and academic resources published by our team.</p></div>

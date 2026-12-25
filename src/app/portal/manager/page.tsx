@@ -14,6 +14,7 @@ import {
   markRemunerationReceivedAction,
   reviewApplicationAction,
   reviewRefundAction,
+  saveAcademyContactAction,
   saveManagerCourseAction,
   saveStudyMaterialAction,
   setAnnouncementPublishedAction,
@@ -22,12 +23,14 @@ import {
   updateEnrollmentFeeAction,
 } from "@/app/portal/manager/actions";
 import { CourseImageUpload } from "@/components/course-image-upload";
+import { CourseKithaabEditor } from "@/components/course-kithaab-editor";
+import { CourseAssetUpload } from "@/components/course-pdf-upload";
 import { CoursePricingEditor } from "@/components/course-pricing-editor";
 import { ManagerRefundButton } from "@/components/manager-refund-button";
 import { PrintReportButton } from "@/components/print-report-button";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission } from "@/lib/firebase/server-auth";
-import { formatPrice, mapFirebaseCourse, type Course } from "@/lib/courses";
+import { formatPrice, getAcademyContactSettings, mapFirebaseCourse, type Course } from "@/lib/courses";
 
 export const dynamic = "force-dynamic";
 
@@ -88,8 +91,16 @@ function CourseFields({
       <CourseImageUpload defaultUrl={course?.thumbnail_url ?? ""} />
       <CoursePricingEditor defaultTiers={course?.pricing_tiers ?? []} />
       <label>Intro video URL (HTTPS · YouTube / Vimeo / MP4)<input name="introVideoUrl" type="url" maxLength={1000} defaultValue={course?.intro_video_url ?? ""} placeholder="https://…" /></label>
-      <label>Syllabus / notes PDF URL (HTTPS)<input name="syllabusPdfUrl" type="url" maxLength={1000} defaultValue={course?.syllabus_pdf_url ?? ""} placeholder="https://…" /></label>
       <label>Discount / coupon badge<input name="couponBadge" maxLength={60} defaultValue={course?.coupon_badge ?? ""} placeholder="Early bird · 20% off" /></label>
+      <CourseAssetUpload
+        inputName="syllabusPdfUrl"
+        audioInputName="syllabusAudioUrl"
+        label="Primary Kithaab / Course Book PDF (upload PDF file or paste HTTPS URL)"
+        defaultUrl={course?.syllabus_pdf_url ?? ""}
+        defaultAudioUrl={course?.syllabus_audio_url ?? ""}
+        placeholder="https://.../kithaab.pdf"
+      />
+      <CourseKithaabEditor defaultBooks={course?.kithaab_books ?? []} />
       <label className="manager-form-wide">Short summary<textarea name="summary" maxLength={280} rows={2} defaultValue={course?.summary ?? ""} placeholder="What will students learn?" /></label>
       <label className="manager-form-wide">Full course details &amp; syllabus<textarea name="description" maxLength={8000} rows={5} defaultValue={course?.description ?? ""} placeholder="Course goals, lesson sequence, prerequisites, and what students will be able to do." /></label>
     </div>
@@ -115,8 +126,9 @@ function CourseEditor({
   canManage: boolean;
 }) {
   const lessonCount = course.modules.reduce((sum, item) => sum + item.lessons.length, 0);
+  const bookCount = (course.syllabus_pdf_url ? 1 : 0) + (course.kithaab_books?.length ?? 0);
   return <details className="manager-course-details">
-    <summary><div><span className={"state-pill state-" + (course.state ?? "draft")}>{course.state ?? "draft"}</span><h3>{course.title}</h3><p>{course.category?.name || "Uncategorized"} · {course.instructor_name || "Tutor not set"} · {money(course.price_inr)} · {course.modules.length} modules · {lessonCount} lessons</p></div><span className="manager-disclosure">Edit course &amp; media <span aria-hidden="true">⌄</span></span></summary>
+    <summary><div><span className={"state-pill state-" + (course.state ?? "draft")}>{course.state ?? "draft"}</span><h3>{course.title}</h3><p>{course.category?.name || "Uncategorized"} · {course.instructor_name || "Tutor not set"} · {money(course.price_inr)} · {bookCount} PDF{bookCount === 1 ? "" : "s"} · {course.modules.length} modules · {lessonCount} lessons</p></div><span className="manager-disclosure">Edit course &amp; media <span aria-hidden="true">⌄</span></span></summary>
     <form action={saveManagerCourseAction} className="manager-editor-form"><CourseFields categories={categories} tutors={tutors} mentors={mentors} course={course} /></form>
     <div className="manager-lesson-panel">
       <div className="manager-lesson-header"><strong>Course lessons (Videos &amp; PDFs)</strong><span>{lessonCount} lesson{lessonCount === 1 ? "" : "s"}</span></div>
@@ -127,7 +139,7 @@ function CourseEditor({
             <span>{lesson.title}</span>
             {lesson.isPreview && <span className="preview-pill">Preview</span>}
             {lesson.videoUrl && <a className="media-chip" href={lesson.videoUrl} target="_blank" rel="noreferrer">Video ↗</a>}
-            {lesson.pdfUrl && <a className="media-chip" href={lesson.pdfUrl} target="_blank" rel="noreferrer">PDF ↗</a>}
+            {lesson.pdfUrl && <a className="media-chip" href={`/api/kithaab/pdf?courseId=${encodeURIComponent(course.id)}&bookId=${encodeURIComponent(`lesson:${mod.id}:${lesson.id}`)}`} target="_blank" rel="noreferrer">PDF ↗</a>}
           </div>
           {canManage && <form action={deleteManagerLessonAction}><input type="hidden" name="courseId" value={course.id} /><input type="hidden" name="moduleId" value={mod.id} /><input type="hidden" name="lessonId" value={lesson.id} /><button className="button button-outline button-xs" type="submit">Remove</button></form>}
         </li>)}</ul> : <p className="portal-subtle-copy">No lessons in this module yet.</p>}
@@ -139,8 +151,13 @@ function CourseEditor({
           <label>New module title<input name="moduleTitle" maxLength={120} placeholder="e.g. Week 1 · Foundations" /></label>
           <label>Lesson title<input name="lessonTitle" required minLength={2} maxLength={150} placeholder="Lesson 1: Introduction" /></label>
           <label>Video URL (HTTPS)<input name="videoUrl" type="url" maxLength={1000} placeholder="https://youtube.com/... or https://.../video.mp4" /></label>
-          <label>PDF / Notes URL (HTTPS)<input name="pdfUrl" type="url" maxLength={1000} placeholder="https://.../notes.pdf" /></label>
           <label>Lesson summary<input name="lessonSummary" maxLength={2000} placeholder="Topics covered in this lesson" /></label>
+          <CourseAssetUpload
+            inputName="pdfUrl"
+            audioInputName="audioUrl"
+            label="Lesson Kithaab / PDF (upload PDF or paste HTTPS URL)"
+            placeholder="https://.../notes.pdf"
+          />
         </div>
         <div className="manager-form-options"><label><input type="checkbox" name="isPreview" /> Free preview lesson</label></div>
         <button className="button button-outline" type="submit">Add video / PDF lesson ＋</button>
@@ -200,8 +217,9 @@ export default async function ManagerPortalPage({
   const mentorSessionsReportPromise = currentTab === "reports" ? db.collection("mentorSessions").limit(200).get() : Promise.resolve(null);
   const taqreerReportPromise = currentTab === "reports" ? db.collection("taqreerReports").limit(200).get() : Promise.resolve(null);
   const remunerationsPromise = currentTab === "payouts" ? db.collection("tutorRemunerations").limit(200).get() : Promise.resolve(null);
-  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows, liveClassReportRows, mentorSessionReportRows, taqreerReportRows, remunerationRows] = await Promise.all([
-    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise, liveClassesReportPromise, mentorSessionsReportPromise, taqreerReportPromise, remunerationsPromise,
+  const contactPromise = currentTab === "enrollments" ? getAcademyContactSettings() : Promise.resolve({ whatsappNumber: "", instagramUrl: "", facebookUrl: "" });
+  const [courseRows, categoryRows, tutorRows, materialRows, enrollmentRows, mentorStudentRows, mentorRows, applicationRows, paymentRows, refundRows, announcementRows, liveClassReportRows, mentorSessionReportRows, taqreerReportRows, remunerationRows, contactSettings] = await Promise.all([
+    coursesPromise, categoriesPromise, tutorsPromise, materialsPromise, enrollmentsPromise, mentorStudentsPromise, mentorsPromise, applicationsPromise, paymentsPromise, refundsPromise, announcementsPromise, liveClassesReportPromise, mentorSessionsReportPromise, taqreerReportPromise, remunerationsPromise, contactPromise,
   ]);
   const rawCourses = (courseRows?.docs ?? []).map((doc) => ({ doc, course: mapFirebaseCourse(doc.id, doc.data()) }))
     .sort((a, b) => b.course.created_at.localeCompare(a.course.created_at));
@@ -229,7 +247,7 @@ export default async function ManagerPortalPage({
   const categories = (categoryRows?.docs ?? []).map((doc) => ({ id: doc.id, name: String(doc.data().name ?? "") })).sort((a, b) => a.name.localeCompare(b.name));
   const allTutors = ((tutorRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[])
     .filter((row) => row.approvalStatus === "approved")
-    .map((row) => ({ id: row.id, name: String(row.displayName ?? row.email ?? "Tutor"), email: String(row.email ?? ""), mentorUid: row.mentorUid ? String(row.mentorUid) : "" }))
+    .map((row) => ({ id: row.id, name: String(row.displayName ?? row.email ?? "Tutor"), email: String(row.email ?? ""), mentorUid: row.mentorUid ? String(row.mentorUid) : "", matId: row.matId ? String(row.matId) : "" }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const studyMaterials = ((materialRows?.docs ?? []).map((doc) => ({ id: doc.id, ...doc.data() })) as ManagerDataRow[])
     .sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
@@ -389,8 +407,8 @@ export default async function ManagerPortalPage({
     <div className="portal-subnav"><Link className="back-link" href="/portal">← Portal home</Link><span className="eyebrow">MASJID ACADEMY · MANAGER</span></div>
     <div className="manager-heading"><div><span className="eyebrow">Learning operations</span><h1>Manager <em>workspace.</em></h1><p>Publish courses, support learners, and keep the academy in sync.</p></div><div className="manager-identity"><span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span><span>{identity.displayName}</span></div></div>
     {params.access && <p className="form-notice form-error" role="alert">This manager account does not have the permission needed for that section.</p>}
-    {params.saved && <p className="form-notice form-success" role="status">Your {params.saved} update has been saved.</p>}
-    {params.error && <p className="form-notice form-error" role="alert">The change could not be saved. Check the fields and permissions, then try again.</p>}
+    {params.saved && <p className="form-notice form-success" role="status">{params.saved === "tutor-removed" ? "Tutor assignment removed. You can now assign this student to a new tutor." : params.saved === "tutor" ? "Tutor assigned to student successfully." : params.saved === "whatsapp" ? "Official Masjid Academy WhatsApp number saved." : `Your ${params.saved} update has been saved.`}</p>}
+    {params.error && <p className="form-notice form-error" role="alert">{params.error === "tutor-locked" ? "This student is already assigned to another tutor. Remove the current tutor assignment first before assigning a new tutor." : params.error === "whatsapp" ? "Enter a valid official WhatsApp number including country code (e.g. +91 98765 43210)." : "The change could not be saved. Check the fields and permissions, then try again."}</p>}
     <div className="manager-workspace-layout">
     <aside className="manager-sidebar"><span className="eyebrow">Workspace</span><nav aria-label="Manager sections">{allowedTabs.map((tab) => <Link key={tab.id} href={tabHref(tab.id)} className={currentTab === tab.id ? "active" : ""} aria-current={currentTab === tab.id ? "page" : undefined}><span aria-hidden="true">{tab.icon}</span>{tab.label}</Link>)}</nav><Link className="manager-sidebar-home" href="/">← View academy homepage</Link></aside>
     <main className="manager-content">
@@ -407,8 +425,13 @@ export default async function ManagerPortalPage({
           <label>Resource type<select name="kind"><option value="pdf">PDF Document</option><option value="video">Recorded Video</option><option value="notes">Notes &amp; Mixed</option></select></label>
           <label>Subject / category<select name="categoryId" defaultValue=""><option value="">All subjects</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
           <label>Linked course (optional)<select name="courseId" defaultValue=""><option value="">General academy resource</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}</select></label>
-          <label>PDF URL (HTTPS)<input name="pdfUrl" type="url" maxLength={1000} placeholder="https://.../document.pdf" /></label>
           <label>Video URL (HTTPS)<input name="videoUrl" type="url" maxLength={1000} placeholder="https://youtube.com/... or https://.../video.mp4" /></label>
+          <CourseAssetUpload
+            inputName="pdfUrl"
+            audioInputName="audioUrl"
+            label="Kithaab / Study PDF (upload PDF or paste HTTPS URL)"
+            placeholder="https://.../document.pdf"
+          />
           <label className="manager-form-wide">Description<textarea name="description" rows={2} maxLength={2000} placeholder="What does this PDF or video cover?" /></label>
         </div>
         <div className="manager-form-options"><label><input type="checkbox" name="isPublished" defaultChecked /> Publish to Study Materials</label></div>
@@ -420,7 +443,7 @@ export default async function ManagerPortalPage({
           <h3>{String(item.title ?? "")}</h3>
           {item.description && <p>{String(item.description)}</p>}
           <div className="media-links-row">
-            {item.pdfUrl && <a href={String(item.pdfUrl)} target="_blank" rel="noreferrer" className="media-chip">Open PDF ↗</a>}
+            {item.pdfUrl && <a href={`/api/kithaab/pdf?materialId=${encodeURIComponent(item.id)}`} target="_blank" rel="noreferrer" className="media-chip">Open PDF ↗</a>}
             {item.videoUrl && <a href={String(item.videoUrl)} target="_blank" rel="noreferrer" className="media-chip">Watch Video ↗</a>}
           </div>
         </div>
@@ -432,11 +455,25 @@ export default async function ManagerPortalPage({
     </section>}
     {currentTab === "enrollments" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Academic coordination</span><h2>Students, tutors &amp; enrollments</h2></div><p>Enroll students into courses, assign mentors to tutors, and match learners with mentors.</p></div>
+      {hasWorkspacePermission(identity, "enrollments.manage") && (
+        <form action={saveAcademyContactAction} className="manager-announcement-form" style={{ marginBottom: 18 }}>
+          <div className="manager-section-heading manager-subheading-tight"><div><span className="eyebrow">Admissions &amp; inquiries</span><h3>Official Masjid Academy Contact &amp; Social Links</h3></div><p>Parents who pick a class ratio (1:1, 1:2, 1:3, 1:5) &amp; preferred timing on the website are directed to this WhatsApp number, and social links appear on the Contact page.</p></div>
+          <div className="manager-form-grid">
+            <label className="manager-form-wide">Official WhatsApp &amp; Helpline Number (with country code)<input name="whatsappNumber" type="tel" required maxLength={32} defaultValue={contactSettings.whatsappNumber} placeholder="+91 8593917372" /></label>
+            <label>Instagram Profile URL (optional)<input name="instagramUrl" type="url" maxLength={260} defaultValue={contactSettings.instagramUrl} placeholder="https://instagram.com/masjidacademy" /></label>
+            <label>Facebook Page URL (optional)<input name="facebookUrl" type="url" maxLength={260} defaultValue={contactSettings.facebookUrl} placeholder="https://facebook.com/masjidacademy" /></label>
+          </div>
+          <button className="button button-primary" type="submit">Save Contact Settings <span aria-hidden="true">→</span></button>
+        </form>
+      )}
       {hasWorkspacePermission(identity, "enrollments.manage") && mentorStudents.length > 0 && courses.length > 0 && (
         <form action={enrollStudentAction} className="manager-announcement-form">
           <div className="manager-section-heading manager-subheading-tight"><div><span className="eyebrow">Direct enrollment</span><h3>Assign student to a course</h3></div></div>
           <div className="manager-form-grid">
-            <label>Student<select name="studentUid" required defaultValue=""><option value="" disabled>Choose a student</option>{mentorStudents.map((student) => <option key={student.id} value={student.id}>{String(student.displayName ?? "Student")} ({String(student.email ?? "")})</option>)}</select></label>
+            <label>Student<select name="studentUid" required defaultValue=""><option value="" disabled>Choose a student</option>{mentorStudents.map((student) => {
+              const assignedTutor = student.tutorUid ? allTutors.find((t) => t.id === String(student.tutorUid)) : null;
+              return <option key={student.id} value={student.id}>{String(student.displayName ?? "Student")} ({String(student.email ?? "")}){assignedTutor ? ` — Tutor: ${assignedTutor.name}` : ""}</option>;
+            })}</select></label>
             <label>Course<select name="courseId" required defaultValue=""><option value="" disabled>Choose a course</option>{courses.map((course) => <option key={course.id} value={course.id}>{course.title} ({course.state})</option>)}</select></label>
             <label>Monthly Fee (optional)<input name="monthlyFeeAmount" type="number" min="0" max="1000000" step="0.01" placeholder="e.g. 210.86 or 1500" /></label>
             <label>Currency<select name="feeCurrency" defaultValue="INR"><option value="INR">INR (₹)</option><option value="AED">AED</option><option value="USD">USD</option></select></label>
@@ -447,12 +484,49 @@ export default async function ManagerPortalPage({
       )}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Class oversight</span><h2>Assign mentor to tutor</h2></div><p>Assigned mentors can control and join all live classes of their assigned tutors.</p></div>
       {allTutors.length ? <div className="mentor-assignment-list">{allTutors.map((tutor) => <article className="mentor-assignment-row" key={tutor.id}><div><strong>{tutor.name}</strong><small>{tutor.email}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignTutorMentorAction}><input type="hidden" name="tutorUid" value={tutor.id} /><select name="mentorUid" defaultValue={tutor.mentorUid} aria-label={"Mentor for tutor " + tutor.name}><option value="">No mentor assigned</option>{approvedMentors.map((mentor) => <option key={mentor.id} value={mentor.id}>{String(mentor.displayName ?? mentor.email ?? "Mentor")}</option>)}</select><button className="button button-outline" type="submit">Save mentor</button></form> : <small>Mentor · {approvedMentors.find((mentor) => mentor.id === tutor.mentorUid)?.displayName ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Approved tutor accounts will appear here for mentor assignment.</p>}
-      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Tutor matching</span><h2>Assign tutor to student</h2></div><p>Assign an approved tutor to each student so they appear in the tutor&apos;s workspace.</p></div>
-      {mentorStudents.length ? <div className="mentor-assignment-list">{mentorStudents.map((student) => <article className="mentor-assignment-row" key={"tut-" + student.id}><div><strong>{String(student.displayName ?? "Student")}</strong><small>{String(student.email ?? "—")}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignStudentTutorAction}><input type="hidden" name="studentUid" value={student.id} /><select name="tutorUid" defaultValue={String(student.tutorUid ?? "")} aria-label={"Tutor for " + String(student.displayName ?? "student")}><option value="">No tutor assigned</option>{allTutors.map((tutor) => <option key={tutor.id} value={tutor.id}>{tutor.name} ({tutor.email})</option>)}</select><button className="button button-outline" type="submit">Save tutor</button></form> : <small>Tutor · {allTutors.find((tutor) => tutor.id === student.tutorUid)?.name ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Student accounts will appear here for tutor assignment.</p>}
+      <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Tutor matching</span><h2>Assign tutor to student</h2></div><p>Each student or group can only be assigned to one tutor at a time. Remove the current tutor assignment first before assigning another tutor.</p></div>
+      {mentorStudents.length ? <div className="mentor-assignment-list">{mentorStudents.map((student) => {
+        const currentTutorUid = String(student.tutorUid ?? "").trim();
+        const currentTutor = currentTutorUid ? allTutors.find((tutor) => tutor.id === currentTutorUid) : null;
+        const currentTutorLabel = currentTutor
+          ? `${currentTutor.name}${currentTutor.matId ? ` (${currentTutor.matId})` : ` (${currentTutor.email})`}`
+          : currentTutorUid
+            ? "Assigned tutor"
+            : null;
+        return <article className="mentor-assignment-row" key={"tut-" + student.id}>
+          <div>
+            <strong>{String(student.displayName ?? "Student")}</strong>
+            <small>{String(student.email ?? "—")}{currentTutorLabel ? ` · Assigned Tutor: ${currentTutorLabel}` : " · No tutor assigned"}</small>
+          </div>
+          {hasWorkspacePermission(identity, "enrollments.manage") ? (
+            currentTutorUid ? (
+              <form action={assignStudentTutorAction} className="manager-inline-action">
+                <input type="hidden" name="studentUid" value={student.id} />
+                <input type="hidden" name="tutorUid" value="" />
+                <span className="state-pill state-active">{currentTutorLabel}</span>
+                <button className="button button-outline" type="submit">Remove tutor</button>
+              </form>
+            ) : (
+              <form action={assignStudentTutorAction} className="manager-inline-action">
+                <input type="hidden" name="studentUid" value={student.id} />
+                <select name="tutorUid" required defaultValue="" aria-label={"Tutor for " + String(student.displayName ?? "student")}>
+                  <option value="" disabled>Select approved tutor</option>
+                  {allTutors.map((tutor) => <option key={tutor.id} value={tutor.id}>{tutor.name}{tutor.matId ? ` · ${tutor.matId}` : ""} ({tutor.email})</option>)}
+                </select>
+                <button className="button button-primary" type="submit">Assign tutor</button>
+              </form>
+            )
+          ) : (
+            <small>Tutor · {currentTutorLabel ?? "Not assigned"}</small>
+          )}
+        </article>;
+      })}</div> : <p className="portal-subtle-copy">Student accounts will appear here for tutor assignment.</p>}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Mentor matching</span><h2>Assign mentor to student</h2></div><p>Only approved mentor accounts can be assigned. Mentors will see their students in their own portal.</p></div>
       {mentorStudents.length ? <div className="mentor-assignment-list">{mentorStudents.map((student) => <article className="mentor-assignment-row" key={student.id}><div><strong>{String(student.displayName ?? "Student")}</strong><small>{String(student.email ?? "—")}</small></div>{hasWorkspacePermission(identity, "enrollments.manage") ? <form action={assignMentorAction}><input type="hidden" name="studentUid" value={student.id} /><select name="mentorUid" defaultValue={String(student.mentorUid ?? "")} aria-label={"Mentor for " + String(student.displayName ?? "student")}><option value="">No mentor assigned</option>{approvedMentors.map((mentor) => <option key={mentor.id} value={mentor.id}>{String(mentor.displayName ?? mentor.email ?? "Mentor")}</option>)}</select><button className="button button-outline" type="submit">Save mentor</button></form> : <small>Mentor · {approvedMentors.find((mentor) => mentor.id === student.mentorUid)?.displayName ?? "Not assigned"}</small>}</article>)}</div> : <p className="portal-subtle-copy">Student accounts will appear here for mentor assignment.</p>}
       <div className="manager-section-heading manager-subheading"><div><span className="eyebrow">Active records</span><h2>Course enrollments</h2></div></div>
-      <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Joined {dateText(enrollment.enrolledAt)}{enrollment.monthlyFeeAmount !== null ? ` · Monthly Fee: ${enrollment.monthlyFeeAmount} ${enrollment.feeCurrency}${enrollment.feeNote ? " (" + enrollment.feeNote + ")" : ""}` : " · Monthly Fee: Not set"}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <>
+      <div className="manager-data-list">{enrollments.length ? enrollments.map((enrollment) => {
+        const assignedTutor = enrollment.student?.tutorUid ? allTutors.find((t) => t.id === String(enrollment.student?.tutorUid)) : null;
+        return <article className="manager-data-row" key={enrollment.id}><div><strong>{String(enrollment.student?.displayName ?? "Student")}</strong><small>{String(enrollment.student?.email ?? "—")} · {String(enrollment.course?.title ?? "Course")} · Tutor: {assignedTutor ? assignedTutor.name : "Not assigned"} · Joined {dateText(enrollment.enrolledAt)}{enrollment.monthlyFeeAmount !== null ? ` · Monthly Fee: ${enrollment.monthlyFeeAmount} ${enrollment.feeCurrency}${enrollment.feeNote ? " (" + enrollment.feeNote + ")" : ""}` : " · Monthly Fee: Not set"}</small></div><span className={"state-pill state-" + enrollment.state}>{enrollment.state}</span>{hasWorkspacePermission(identity, "enrollments.manage") && <>
         <form action={updateEnrollmentFeeAction} className="manager-inline-action">
           <input type="hidden" name="enrollmentId" value={enrollment.id} />
           <input name="monthlyFeeAmount" type="number" min="0" max="1000000" step="0.01" required defaultValue={enrollment.monthlyFeeAmount ?? ""} placeholder="Monthly fee" aria-label="Monthly fee" style={{ width: 108 }} />
@@ -461,7 +535,8 @@ export default async function ManagerPortalPage({
           <button className="button button-outline" type="submit">Save fee</button>
         </form>
         <form action={setEnrollmentStateAction} className="manager-inline-action"><input type="hidden" name="enrollmentId" value={enrollment.id} /><select name="state" defaultValue={enrollment.state} aria-label="Enrollment status"><option value="active">Active</option><option value="completed">Completed</option><option value="expired">Expired</option></select><button className="button button-outline" type="submit">Update</button></form>
-      </>}</article>) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
+      </>}</article>;
+      }) : <div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>No enrollments yet</h3><p>Student enrollments will appear here.</p></div></div>}</div>
     </section>}
     {currentTab === "reports" && <section className="manager-section">
       <div className="manager-section-heading"><div><span className="eyebrow">Academic &amp; class reports</span><h2>All, Class, Student &amp; Date Reports</h2></div></div>

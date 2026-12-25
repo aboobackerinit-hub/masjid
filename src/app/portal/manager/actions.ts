@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission, type FirebaseIdentity } from "@/lib/firebase/server-auth";
+import { formatStoredWhatsappNumber, normalizeWhatsappDigits } from "@/lib/whatsapp";
 
 type Permission = "courses.manage" | "enrollments.manage" | "applications.manage" | "payments.refund" | "announcements.manage";
 
@@ -74,6 +75,8 @@ export async function saveManagerCourseAction(formData: FormData) {
     if (introVideoUrl && !/^https:\/\//i.test(introVideoUrl)) throw new Error("invalid");
     const syllabusPdfUrl = bounded(formData, "syllabusPdfUrl", 1000);
     if (syllabusPdfUrl && !/^https:\/\//i.test(syllabusPdfUrl)) throw new Error("invalid");
+    const syllabusAudioUrl = bounded(formData, "syllabusAudioUrl", 1000);
+    if (syllabusAudioUrl && !/^https:\/\//i.test(syllabusAudioUrl)) throw new Error("invalid");
     const pricingType = String(formData.get("pricingType") ?? "free");
     const rawPrice = String(formData.get("priceInr") ?? "0");
     const priceInr = Number(rawPrice);
@@ -109,11 +112,37 @@ export async function saveManagerCourseAction(formData: FormData) {
           .filter((item) => item.label.length > 0);
       }
     }
+    let kithaabBooks: { id: string; title: string; pdfUrl: string; audioUrl?: string | null }[] = [];
+    const rawBooks = String(formData.get("kithaabBooksJson") ?? "").trim();
+    if (rawBooks) {
+      const parsedBooks = JSON.parse(rawBooks);
+      if (Array.isArray(parsedBooks)) {
+        kithaabBooks = parsedBooks
+          .slice(0, 25)
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+          .map((item, idx) => {
+            const pdfUrl = String(item.pdfUrl ?? "").trim().slice(0, 1000);
+            const audioUrl = String(item.audioUrl ?? "").trim().slice(0, 1000);
+            const title = String(item.title ?? "").trim().slice(0, 140) || `Kithaab ${idx + 1}`;
+            const rawId = String(item.id ?? "").trim();
+            const id = /^[A-Za-z0-9_-]{1,64}$/.test(rawId) ? rawId : `kb_${idx}_${randomUUID().slice(0, 6)}`;
+            return {
+              id,
+              title,
+              pdfUrl,
+              audioUrl: audioUrl && /^https:\/\//i.test(audioUrl) ? audioUrl : null,
+            };
+          })
+          .filter((item) => /^https:\/\//i.test(item.pdfUrl));
+      }
+    }
     const payload = {
       title, subtitle, summary, description, instructorName, scheduleAccess,
       tutorUid, mentorUid,
       introVideoUrl: introVideoUrl || null,
       syllabusPdfUrl: syllabusPdfUrl || null,
+      syllabusAudioUrl: syllabusAudioUrl || null,
+      kithaabBooks,
       couponBadge: couponBadge || null, thumbnailUrl: thumbnail || null, categoryId, categoryName,
       level, language, priceInr, pricingTiers, accessDurationDays,
       showOnHomepage: formData.get("showOnHomepage") === "on",
@@ -312,11 +341,13 @@ export async function addManagerLessonAction(formData: FormData) {
     const lessonSummary = bounded(formData, "lessonSummary", 2000);
     const videoUrl = bounded(formData, "videoUrl", 1000);
     const pdfUrl = bounded(formData, "pdfUrl", 1000);
+    const audioUrl = bounded(formData, "audioUrl", 1000);
     const isPreview = formData.get("isPreview") === "on";
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(courseId) || lessonTitle.length < 2) throw new Error("invalid");
     if (!moduleId && moduleTitle.length < 2) throw new Error("invalid");
     if (videoUrl && !/^https:\/\//i.test(videoUrl)) throw new Error("invalid");
     if (pdfUrl && !/^https:\/\//i.test(pdfUrl)) throw new Error("invalid");
+    if (audioUrl && !/^https:\/\//i.test(audioUrl)) throw new Error("invalid");
 
     const { db } = getFirebaseAdmin();
     const courseRef = db.collection("courses").doc(courseId);
@@ -338,6 +369,7 @@ export async function addManagerLessonAction(formData: FormData) {
       summary: lessonSummary,
       videoUrl: videoUrl || null,
       pdfUrl: pdfUrl || null,
+      audioUrl: audioUrl || null,
       isPreview,
       sortOrder: lessons.size,
       createdAt: FieldValue.serverTimestamp(),
@@ -374,8 +406,10 @@ export async function saveStudyMaterialAction(formData: FormData) {
     if (!["pdf", "video", "notes"].includes(kind)) throw new Error("invalid");
     const pdfUrl = bounded(formData, "pdfUrl", 1000);
     const videoUrl = bounded(formData, "videoUrl", 1000);
+    const audioUrl = bounded(formData, "audioUrl", 1000);
     if (pdfUrl && !/^https:\/\//i.test(pdfUrl)) throw new Error("invalid");
     if (videoUrl && !/^https:\/\//i.test(videoUrl)) throw new Error("invalid");
+    if (audioUrl && !/^https:\/\//i.test(audioUrl)) throw new Error("invalid");
     if (!pdfUrl && !videoUrl) throw new Error("invalid");
 
     const { db } = getFirebaseAdmin();
@@ -402,6 +436,7 @@ export async function saveStudyMaterialAction(formData: FormData) {
       courseTitle,
       pdfUrl: pdfUrl || null,
       videoUrl: videoUrl || null,
+      audioUrl: audioUrl || null,
       isPublished: formData.get("isPublished") === "on",
       createdBy: identity.uid,
       createdAt: FieldValue.serverTimestamp(),
@@ -620,10 +655,17 @@ export async function assignStudentTutorAction(formData: FormData) {
   const identity = await requireWorkspaceAccess("enrollments.manage");
   const { db } = getFirebaseAdmin();
   const studentRef = db.collection("profiles").doc(studentUid);
+  const outcome = tutorUid ? "tutor" : "tutor-removed";
+  let errorCode = "tutor";
   try {
     await db.runTransaction(async (transaction) => {
       const student = await transaction.get(studentRef);
       if (!student.exists || student.data()?.role !== "student") throw new Error("not a student");
+      const currentTutorUid = String(student.data()?.tutorUid ?? "").trim();
+      if (tutorUid && currentTutorUid && currentTutorUid !== tutorUid) {
+        errorCode = "tutor-locked";
+        throw new Error("tutor-locked");
+      }
       if (tutorUid) {
         const tutor = await transaction.get(db.collection("profiles").doc(tutorUid));
         if (!tutor.exists || tutor.data()?.role !== "tutor" || tutor.data()?.approvalStatus !== "approved") throw new Error("tutor is not approved");
@@ -634,14 +676,56 @@ export async function assignStudentTutorAction(formData: FormData) {
         updatedAt: FieldValue.serverTimestamp(),
       });
       transaction.set(db.collection("auditLogs").doc(), {
-        actorUid: identity.uid, action: "student_tutor.assignment_changed", targetId: studentUid,
-        tutorUid: tutorUid || null, createdAt: FieldValue.serverTimestamp(),
+        actorUid: identity.uid,
+        action: tutorUid ? "student_tutor.assignment_changed" : "student_tutor.assignment_removed",
+        targetId: studentUid,
+        tutorUid: tutorUid || null,
+        previousTutorUid: currentTutorUid || null,
+        createdAt: FieldValue.serverTimestamp(),
       });
     });
     revalidatePath("/portal/manager");
     revalidatePath("/portal/teaching");
+    revalidatePath("/portal");
   } catch {
-    redirect("/portal/manager?tab=enrollments&error=tutor");
+    redirect(`/portal/manager?tab=enrollments&error=${errorCode}`);
   }
-  redirect("/portal/manager?tab=enrollments&saved=tutor");
+  redirect(`/portal/manager?tab=enrollments&saved=${outcome}`);
+}
+
+function sanitizeSocialUrl(raw: FormDataEntryValue | null): string {
+  const val = String(raw ?? "").trim().slice(0, 260);
+  if (!val) return "";
+  const candidate = /^https?:\/\//i.test(val) ? val : `https://${val}`;
+  const parsed = new URL(candidate);
+  if (!["https:", "http:"].includes(parsed.protocol)) throw new Error("invalid");
+  return parsed.toString();
+}
+
+export async function saveAcademyContactAction(formData: FormData) {
+  try {
+    const identity = await requireWorkspaceAccess("enrollments.manage");
+    const normalized = formatStoredWhatsappNumber(String(formData.get("whatsappNumber") ?? ""));
+    const digits = normalizeWhatsappDigits(normalized);
+    if (digits.length < 7 || digits.length > 16) throw new Error("invalid");
+    const instagramUrl = sanitizeSocialUrl(formData.get("instagramUrl"));
+    const facebookUrl = sanitizeSocialUrl(formData.get("facebookUrl"));
+    const { db } = getFirebaseAdmin();
+    await db.collection("academySettings").doc("public").set({
+      whatsappNumber: normalized,
+      instagramUrl,
+      facebookUrl,
+      updatedBy: identity.uid,
+      updatedAt: FieldValue.serverTimestamp(),
+    }, { merge: true });
+    revalidatePath("/");
+    revalidatePath("/about");
+    revalidatePath("/contact");
+    revalidatePath("/courses");
+    revalidatePath("/courses/[slug]", "page");
+    revalidatePath("/portal/manager");
+  } catch {
+    redirect("/portal/manager?tab=enrollments&error=whatsapp");
+  }
+  redirect("/portal/manager?tab=enrollments&saved=whatsapp");
 }

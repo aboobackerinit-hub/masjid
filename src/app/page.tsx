@@ -4,9 +4,11 @@ import { CourseCard } from "@/components/course-card";
 import { HomeBannerCarousel } from "@/components/home-banner-carousel";
 import { HomeCourseLiveRefresh } from "@/components/home-course-live-refresh";
 import { HomeScrollMotion } from "@/components/home-scroll-motion";
-import { getActiveBanners, getCategories, getPublishedAnnouncements, getPublishedCourses } from "@/lib/courses";
+import { MobileNavMenu } from "@/components/mobile-nav-menu";
+import { getActiveBanners, getCategories, getOfficialWhatsappNumber, getPublishedAnnouncements, getPublishedCourses } from "@/lib/courses";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
+import { buildTelHref, buildWhatsappChatUrl, formatDisplayWhatsappNumber } from "@/lib/whatsapp";
 
 const fallbackCategories = [
   { title: "Qur’an & Tajwid", glyph: "۞", query: "Qur'an" },
@@ -34,9 +36,15 @@ function Arrow() {
 }
 
 export default async function HomePage() {
-  const [{ courses, configured }, categories, identity, announcements, banners] = await Promise.all([
-    getPublishedCourses({ homepageOnly: true }), getCategories(), getFirebaseIdentity(), getPublishedAnnouncements(2), getActiveBanners(),
+  const [{ courses, configured }, categories, identity, announcements, banners, officialWhatsapp] = await Promise.all([
+    getPublishedCourses({ homepageOnly: true }), getCategories(), getFirebaseIdentity(), getPublishedAnnouncements(2), getActiveBanners(), getOfficialWhatsappNumber(),
   ]);
+  const displayPhone = formatDisplayWhatsappNumber(officialWhatsapp);
+  const telHref = buildTelHref(officialWhatsapp);
+  const whatsappUrl = buildWhatsappChatUrl(
+    officialWhatsapp,
+    "Assalamu Alaikum Masjid Academy, I would like to know more about admissions and courses.",
+  );
   let enrolledIds = new Set<string>();
   if (identity?.role === "student" && isFirebaseAdminConfigured()) {
     const { db } = getFirebaseAdmin();
@@ -66,19 +74,17 @@ export default async function HomePage() {
             <Link href="/contact">Contact</Link>
           </nav>
           <div className="home-nav-actions">
-            <Link href="/login" className="home-profile-link" aria-label="Log in to your account">
+            <Link href="/portal" className="home-profile-link" aria-label="Account and portal">
               <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.4" /><path d="M5.5 20c.5-3.2 3-5.1 6.5-5.1s6 1.9 6.5 5.1" /></svg>
             </Link>
             <Link href="/register" className="home-button home-button-green">Join Now <Arrow /></Link>
           </div>
-          <details className="home-mobile-menu">
-            <summary aria-label="Open navigation"><span /><span /><span /></summary>
-            <nav aria-label="Mobile navigation">
-              <Link href="#home">Home</Link><Link href="/about">About</Link>
-              <Link href="#courses">Courses</Link><Link href="/contact">Contact</Link>
-              <Link href="/login">Log in</Link><Link href="/register">Join Now</Link>
-            </nav>
-          </details>
+          <MobileNavMenu
+            variant="home"
+            displayPhone={displayPhone}
+            telHref={telHref}
+            whatsappUrl={whatsappUrl}
+          />
         </div>
       </header>
 
@@ -216,7 +222,20 @@ export default async function HomePage() {
       </section>
 
       <section className="home-final-cta">
-        <div className="home-container final-cta-inner" data-home-reveal><span className="cta-ornament" aria-hidden="true">۞</span><div><span className="home-section-kicker">Your next chapter starts here</span><h2>Make room for <em>learning.</em></h2><p>Join Masjid Academy and grow through knowledge, guidance, and community.</p></div><Link href="/register" className="home-button home-button-green">Join Masjid Academy <Arrow /></Link></div>
+        <div className="home-container final-cta-inner" data-home-reveal>
+          <span className="cta-ornament" aria-hidden="true">۞</span>
+          <div>
+            <span className="home-section-kicker">Your next chapter starts here</span>
+            <h2>Make room for <em>learning.</em></h2>
+            <p>Join Masjid Academy or speak directly with Admissions on <a className="cta-phone-link" href={telHref}>{displayPhone}</a>.</p>
+          </div>
+          <div className="final-cta-actions">
+            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer" className="home-button home-button-white">
+              WhatsApp {displayPhone} <Arrow />
+            </a>
+            <Link href="/register" className="home-button home-button-green">Join Masjid Academy <Arrow /></Link>
+          </div>
+        </div>
       </section>
 
       <style>{`
@@ -247,12 +266,6 @@ export default async function HomePage() {
         .home-button-white:hover { background: #f9fcf9; }
         .home-button-outline { color: var(--hm-deep); background: transparent; border-color: #cbdccf; }
         .home-mobile-menu { display: none; position: relative; }
-        .home-mobile-menu summary { width: 42px; height: 42px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border: 1px solid #d9e5db; border-radius: 7px; cursor: pointer; list-style: none; }
-        .home-mobile-menu summary::-webkit-details-marker { display: none; }
-        .home-mobile-menu summary span { width: 17px; border-top: 1.5px solid var(--hm-deep); }
-        .home-mobile-menu nav { position: absolute; top: 51px; right: 0; width: min(290px, calc(100vw - 32px)); display: flex; flex-direction: column; padding: 9px; border: 1px solid #dce8de; border-radius: 9px; background: #fff; box-shadow: 0 18px 42px rgba(14,55,32,.14); }
-        .home-mobile-menu nav a { padding: 11px 12px; border-radius: 5px; color: #40564a; font-size: 12px; font-weight: 650; text-transform: uppercase; }
-        .home-mobile-menu nav a:hover { color: var(--hm-deep); background: var(--hm-soft); }
         .home-hero { position: relative; overflow: hidden; background: linear-gradient(112deg, #f0f8f2 0%, #f5faf6 58%, #eaf5ed 100%); }
         .home-pattern { position: absolute; inset: 0; pointer-events: none; opacity: .37; background-image: radial-gradient(circle at center, rgba(22,131,74,.16) 1px, transparent 1.7px), linear-gradient(45deg, transparent 49.7%, rgba(22,131,74,.045) 50%, transparent 50.3%); background-size: 27px 27px, 84px 84px; mask-image: linear-gradient(90deg, #000, transparent 40%, transparent 80%, #000); animation: home-pattern-drift 36s linear infinite; }
         .home-hero-grid { position: relative; min-height: 635px; display: grid; grid-template-columns: minmax(0,.96fr) minmax(0,1.04fr); align-items: center; gap: 34px; padding-block: 54px 66px; }
@@ -397,7 +410,9 @@ export default async function HomePage() {
         .final-cta-inner { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 28px; overflow: hidden; padding: 34px 40px; border-radius: 12px; background: #f6faf6; }
         .final-cta-inner h2 { margin-block: 7px 5px; font-size: 34px; }
         .final-cta-inner p { margin: 0; color: #748178; font-size: 11px; }
+        .cta-phone-link { color: var(--hm-deep); font-weight: 750; text-decoration: underline; text-underline-offset: 3px; }
         .cta-ornament { position: absolute; right: 260px; color: rgba(22,131,74,.07); font-size: 145px; pointer-events: none; }
+        .final-cta-actions { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
         .final-cta-inner .home-button { position: relative; z-index: 1; }
         .home-redesign a:focus-visible, .home-redesign summary:focus-visible { outline: 3px solid #69b982; outline-offset: 4px; }
         .home-redesign[data-home-motion-ready="true"] [data-home-reveal] { opacity: 0; translate: 0 22px; transition: opacity .75s cubic-bezier(.2,.7,.2,1) var(--home-reveal-delay, 0ms), translate .75s cubic-bezier(.2,.7,.2,1) var(--home-reveal-delay, 0ms); }

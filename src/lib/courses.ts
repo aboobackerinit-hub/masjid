@@ -1,10 +1,18 @@
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
+import { DEFAULT_OFFICIAL_WHATSAPP } from "@/lib/whatsapp";
 
 export type CoursePricingTier = {
   label: string;
   priceAed?: string;
   priceUsd?: string;
   priceInr?: string;
+};
+
+export type CourseKithaabBook = {
+  id: string;
+  title: string;
+  pdfUrl: string;
+  audioUrl?: string | null;
 };
 
 export type Course = {
@@ -24,6 +32,8 @@ export type Course = {
   mentor_id?: string | null;
   intro_video_url?: string | null;
   syllabus_pdf_url?: string | null;
+  syllabus_audio_url?: string | null;
+  kithaab_books?: CourseKithaabBook[];
   created_at: string;
   subtitle?: string;
   instructor_name?: string;
@@ -45,6 +55,7 @@ export type StudyMaterial = {
   course_title: string;
   pdf_url: string | null;
   video_url: string | null;
+  audio_url?: string | null;
   is_published: boolean;
   created_at: string;
 };
@@ -86,6 +97,18 @@ function toCourse(id: string, raw: FirebaseFirestore.DocumentData): Course {
     mentor_id: raw.mentorUid ? String(raw.mentorUid) : null,
     intro_video_url: raw.introVideoUrl ? String(raw.introVideoUrl) : null,
     syllabus_pdf_url: raw.syllabusPdfUrl ? String(raw.syllabusPdfUrl) : null,
+    syllabus_audio_url: raw.syllabusAudioUrl ? String(raw.syllabusAudioUrl) : null,
+    kithaab_books: Array.isArray(raw.kithaabBooks)
+      ? raw.kithaabBooks
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && item.pdfUrl))
+          .map((item, idx) => ({
+            id: item.id ? String(item.id) : `kb_${idx}`,
+            title: String(item.title ?? `Kithaab ${idx + 1}`),
+            pdfUrl: String(item.pdfUrl ?? ""),
+            audioUrl: item.audioUrl ? String(item.audioUrl) : null,
+          }))
+          .filter((item) => /^https:\/\//i.test(item.pdfUrl))
+      : [],
     created_at: raw.createdAt?.toDate?.()?.toISOString?.() ?? raw.createdAt ?? raw.created_at ?? "",
     subtitle: String(raw.subtitle ?? ""), instructor_name: String(raw.instructorName ?? raw.instructor_name ?? ""),
     schedule_access: String(raw.scheduleAccess ?? raw.schedule_access ?? ""),
@@ -208,6 +231,7 @@ export async function getPublishedStudyMaterials(limit = 60) {
         course_title: String(row.courseTitle ?? ""),
         pdf_url: row.pdfUrl ? String(row.pdfUrl) : null,
         video_url: row.videoUrl ? String(row.videoUrl) : null,
+        audio_url: row.audioUrl ? String(row.audioUrl) : null,
         is_published: Boolean(row.isPublished),
         created_at: row.createdAt?.toDate?.()?.toISOString?.() ?? "",
       };
@@ -252,6 +276,42 @@ export function getVideoEmbedUrl(rawUrl: string | null | undefined): { type: "if
 export function formatPrice(price: number) {
   if (price === 0) return "Free";
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(price);
+}
+
+export type AcademyContactSettings = {
+  whatsappNumber: string;
+  instagramUrl: string;
+  facebookUrl: string;
+};
+
+export async function getAcademyContactSettings(): Promise<AcademyContactSettings> {
+  const envNum = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER?.trim() ?? "";
+  const envIg = process.env.NEXT_PUBLIC_INSTAGRAM_URL?.trim() ?? "";
+  const envFb = process.env.NEXT_PUBLIC_FACEBOOK_URL?.trim() ?? "";
+  const fallback: AcademyContactSettings = {
+    whatsappNumber: envNum || DEFAULT_OFFICIAL_WHATSAPP,
+    instagramUrl: envIg,
+    facebookUrl: envFb,
+  };
+  if (!isFirebaseAdminConfigured()) return fallback;
+  try {
+    const { db } = getFirebaseAdmin();
+    const doc = await db.collection("academySettings").doc("public").get();
+    if (!doc.exists) return fallback;
+    const data = doc.data() ?? {};
+    return {
+      whatsappNumber: String(data.whatsappNumber ?? "").trim() || fallback.whatsappNumber,
+      instagramUrl: String(data.instagramUrl ?? "").trim() || fallback.instagramUrl,
+      facebookUrl: String(data.facebookUrl ?? "").trim() || fallback.facebookUrl,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export async function getOfficialWhatsappNumber(): Promise<string> {
+  const settings = await getAcademyContactSettings();
+  return settings.whatsappNumber;
 }
 
 export { toCourse as mapFirebaseCourse };

@@ -1,13 +1,27 @@
 import Link from "next/link";
-import { enrollFreeCourse } from "@/app/courses/actions";
 import { type Course } from "@/lib/courses";
 
-export function CourseCard({ course, compact = false, showJoinAction = false, userId, enrolled = false }: { course: Course; compact?: boolean; showJoinAction?: boolean; userId?: string | null; enrolled?: boolean }) {
-  const isFreeCourse = Number(course.price_inr) === 0 && !course.pricing_tiers?.length;
+export function CourseCard({
+  course,
+  compact = false,
+  showJoinAction = false,
+  enrolled = false,
+  hrefOverride,
+  actionLabel,
+}: {
+  course: Course;
+  compact?: boolean;
+  showJoinAction?: boolean;
+  userId?: string | null;
+  enrolled?: boolean;
+  hrefOverride?: string;
+  actionLabel?: string;
+}) {
+  const cardHref = hrefOverride ?? `/courses/${course.slug}`;
 
   return (
     <article className={`course-card${compact ? " course-card-compact" : ""}`}>
-      <Link className="course-art" href={`/courses/${course.slug}`} aria-label={`View ${course.title}`}>
+      <Link className="course-art" href={cardHref} aria-label={`View ${course.title}`}>
         {course.thumbnail_url ? (
           <img className="course-art-image" src={course.thumbnail_url} alt={course.title} loading="lazy" />
         ) : (
@@ -29,16 +43,13 @@ export function CourseCard({ course, compact = false, showJoinAction = false, us
             </>
           ) : null}
         </div>
-        <h3><Link href={`/courses/${course.slug}`}>{course.title}</Link></h3>
+        <h3><Link href={cardHref}>{course.title}</Link></h3>
         {course.subtitle && <p className="course-subtitle">{course.subtitle}</p>}
         <p>{course.summary || "A structured course designed to help you learn at a steady pace."}</p>
         {showJoinAction ? <div className="course-card-actions">
-          {enrolled ? <Link className="button button-primary button-full" href="/portal">Enrolled · Open learning</Link>
-            : isFreeCourse ? userId
-              ? <form action={enrollFreeCourse}><input type="hidden" name="courseId" value={course.id} /><button className="button button-primary button-full" type="submit">Join free course <span aria-hidden="true">→</span></button></form>
-              : <Link className="button button-primary button-full" href={`/login?next=/courses/${course.slug}`}>Join free course <span aria-hidden="true">→</span></Link>
-              : <Link className="button button-primary button-full" href={`/courses/${course.slug}`}>View details &amp; enroll <span aria-hidden="true">→</span></Link>}
-        </div> : <Link className="text-link" href={`/courses/${course.slug}`}>View course <span aria-hidden="true">→</span></Link>}
+          {enrolled ? <Link className="button button-primary button-full" href={`/portal?courseId=${course.id}#kithaab`}>Enrolled · Open Kithaab &amp; Class</Link>
+            : <Link className="button button-primary button-full" href={`/courses/${course.slug}#enroll-whatsapp`}>Select Ratio &amp; Enroll <span aria-hidden="true">→</span></Link>}
+        </div> : <Link className="text-link" href={cardHref}>{actionLabel ?? "View course"} <span aria-hidden="true">→</span></Link>}
       </div>
     </article>
   );

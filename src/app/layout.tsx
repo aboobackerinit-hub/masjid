@@ -3,6 +3,7 @@ import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { getOfficialWhatsappNumber } from "@/lib/courses";
 import "./globals.css";
 
 const bodyFont = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans", display: "swap" });
@@ -21,14 +22,16 @@ export const viewport: Viewport = {
   colorScheme: "light dark",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const officialWhatsapp = await getOfficialWhatsappNumber();
+
   return (
     <html lang="en" className={`${bodyFont.variable} ${displayFont.variable}`}>
       <body>
         <PwaRegister />
-        <SiteHeader />
+        <SiteHeader whatsappNumber={officialWhatsapp} />
         <main>{children}</main>
-        <SiteFooter />
+        <SiteFooter whatsappNumber={officialWhatsapp} />
       </body>
     </html>
   );

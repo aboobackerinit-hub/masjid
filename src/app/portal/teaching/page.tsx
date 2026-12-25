@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { KithaabReader, type KithaabBook } from "@/components/kithaab-reader";
 import { LogoutButton } from "@/components/logout-button";
 import { endLiveClassAction, saveTutorBankDetailsAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
@@ -58,13 +59,14 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
-  const [courseRows, liveRows, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap] = await Promise.all([
+  const [courseRows, liveRows, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap, studyMaterialsSnap] = await Promise.all([
     isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
     isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
     db.collection("profiles").doc(identity.uid).get(),
     isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
     db.collection("announcements").where("kind", "==", "live_class").limit(50).get(),
     isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(200).get(),
+    db.collection("studyMaterials").where("isPublished", "==", true).limit(150).get(),
   ]);
   const directStudentDocs = (directStudentsSnap?.docs ?? []).filter((doc) => doc.data().role === "student");
   const directStudentIds = directStudentDocs.map((doc) => doc.id);
@@ -162,6 +164,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           title: String(lessonDoc.data().title ?? ""),
           videoUrl: lessonDoc.data().videoUrl ? String(lessonDoc.data().videoUrl) : null,
           pdfUrl: lessonDoc.data().pdfUrl ? String(lessonDoc.data().pdfUrl) : null,
+          audioUrl: lessonDoc.data().audioUrl ? String(lessonDoc.data().audioUrl) : null,
           sort_order: Number(lessonDoc.data().sortOrder ?? 0),
         })).sort((a, b) => a.sort_order - b.sort_order),
       };
@@ -172,6 +175,17 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       summary: String(row.summary ?? ""), state: String(row.state ?? "draft"), priceInr: Number(row.priceInr ?? 0),
       introVideoUrl: row.introVideoUrl ? String(row.introVideoUrl) : null,
       syllabusPdfUrl: row.syllabusPdfUrl ? String(row.syllabusPdfUrl) : null,
+      syllabusAudioUrl: row.syllabusAudioUrl ? String(row.syllabusAudioUrl) : null,
+      kithaabBooks: Array.isArray(row.kithaabBooks)
+        ? row.kithaabBooks
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && item.pdfUrl))
+            .map((item, idx) => ({
+              id: item.id ? String(item.id) : `kb_${idx}`,
+              title: String(item.title ?? `Kithaab ${idx + 1}`),
+              pdfUrl: String(item.pdfUrl ?? ""),
+              audioUrl: item.audioUrl ? String(item.audioUrl) : null,
+            }))
+        : [],
       createdAt: row.createdAt, modules: modules.sort((a, b) => a.sort_order - b.sort_order),
     };
   }));
@@ -333,13 +347,50 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
             return <section className="tutor-dash-section"><div className="empty-catalog"><div className="empty-symbol">✳</div><div><h3>Course not found</h3><p>Return to Dashboard to pick an assigned course.</p></div><Link className="button button-primary" href="/portal/teaching?tab=dashboard">Back to Dashboard</Link></div></section>;
           }
           const courseStudents = assignedStudents.filter((s) => s.courseId === activeCourse.id);
+          const linkedMaterials = studyMaterialsSnap.docs
+            .map((d) => ({ id: d.id, ...d.data() }) as { id: string; courseId?: string; title?: string; pdfUrl?: string; videoUrl?: string; audioUrl?: string })
+            .filter((m) => String(m.courseId ?? "") === activeCourse.id);
           const courseVideos = [
             ...(activeCourse.introVideoUrl ? [{ id: "intro", title: "Course Intro Video", url: activeCourse.introVideoUrl }] : []),
             ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.videoUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.videoUrl! }))),
+            ...linkedMaterials.filter((m) => m.videoUrl).map((m) => ({ id: `mat-v-${m.id}`, title: String(m.title ?? "Study Video"), url: String(m.videoUrl) })),
           ];
-          const courseBooks = [
-            ...(activeCourse.syllabusPdfUrl ? [{ id: "syllabus", title: "Course Syllabus PDF", url: activeCourse.syllabusPdfUrl }] : []),
-            ...activeCourse.modules.flatMap((m) => m.lessons.filter((l) => l.pdfUrl).map((l) => ({ id: l.id, title: `${m.title} · ${l.title}`, url: l.pdfUrl! }))),
+          const courseBooks: KithaabBook[] = [
+            ...(activeCourse.syllabusPdfUrl ? [{
+              id: "syllabus",
+              title: `${activeCourse.title} · Kithaab`,
+              proxyUrl: `/api/kithaab/pdf?courseId=${encodeURIComponent(activeCourse.id)}&bookId=syllabus`,
+              audioUrl: activeCourse.syllabusAudioUrl ?? null,
+            }] : []),
+            ...activeCourse.kithaabBooks.map((b) => {
+              const bId = `coursebook:${b.id}`;
+              return {
+                id: bId,
+                title: b.title,
+                proxyUrl: `/api/kithaab/pdf?courseId=${encodeURIComponent(activeCourse.id)}&bookId=${encodeURIComponent(bId)}`,
+                audioUrl: b.audioUrl ?? null,
+              };
+            }),
+            ...activeCourse.modules.flatMap((m) =>
+              m.lessons.filter((l) => l.pdfUrl).map((l) => {
+                const bId = `lesson:${m.id}:${l.id}`;
+                return {
+                  id: bId,
+                  title: `${m.title} · ${l.title}`,
+                  proxyUrl: `/api/kithaab/pdf?courseId=${encodeURIComponent(activeCourse.id)}&bookId=${encodeURIComponent(bId)}`,
+                  audioUrl: l.audioUrl ?? null,
+                };
+              }),
+            ),
+            ...linkedMaterials.filter((m) => m.pdfUrl).map((m) => {
+              const bId = `material:${m.id}`;
+              return {
+                id: bId,
+                title: String(m.title ?? "Kithaab PDF"),
+                proxyUrl: `/api/kithaab/pdf?courseId=${encodeURIComponent(activeCourse.id)}&bookId=${encodeURIComponent(bId)}`,
+                audioUrl: m.audioUrl ? String(m.audioUrl) : null,
+              };
+            }),
           ];
           const baseHref = `/portal/teaching?tab=course&courseId=${activeCourse.id}`;
           const activeCourseLive = activeLiveClasses.find((live) => live.courseId === activeCourse.id && !live.studentUid);
@@ -412,7 +463,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
 
             {courseSection === "videos" && (courseVideos.length ? <div className="manager-data-list">{courseVideos.map((v) => <article className="manager-data-row" key={v.id}><div><strong>{v.title}</strong><small>{v.url}</small></div><a className="button button-primary" href={v.url} target="_blank" rel="noreferrer">Watch Video ↗</a></article>)}</div> : <div className="empty-catalog"><div className="empty-symbol">▶</div><div><h3>No videos added yet</h3><p>Videos added by the manager to {activeCourse.title} will appear here.</p></div></div>)}
 
-            {courseSection === "kithaab" && (courseBooks.length ? <div className="manager-data-list">{courseBooks.map((b) => <article className="manager-data-row" key={b.id}><div><strong>{b.title}</strong><small>{b.url}</small></div><a className="button button-primary" href={b.url} target="_blank" rel="noreferrer">Open Kithaab PDF ↗</a></article>)}</div> : <div className="empty-catalog"><div className="empty-symbol">▤</div><div><h3>No Kithaab / PDFs added yet</h3><p>Books and PDFs added by the manager to {activeCourse.title} will appear here.</p></div></div>)}
+            {courseSection === "kithaab" && (courseBooks.length ? <KithaabReader books={courseBooks} courseTitle={activeCourse.title} /> : <div className="empty-catalog"><div className="empty-symbol">▤</div><div><h3>No Kithaab / PDFs added yet</h3><p>Books and PDFs added by the admin or manager to {activeCourse.title} will appear here.</p></div></div>)}
 
             {courseSection === "board" && <div className="empty-catalog">
               <div className="empty-symbol" aria-hidden="true">✎</div>

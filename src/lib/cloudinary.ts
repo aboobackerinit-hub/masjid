@@ -80,3 +80,49 @@ export async function deleteCloudinaryImage(publicId: string) {
     body: formData,
   }).catch(() => {});
 }
+
+export function createCloudinaryUploadSignature(kind: "pdf" | "audio" | "image") {
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = kind === "pdf"
+    ? "masjid-academy/kithaab"
+    : kind === "audio"
+      ? "masjid-academy/audio"
+      : "masjid-academy/courses";
+  const resourceType = kind === "pdf" ? "raw" : kind === "audio" ? "video" : "image";
+  const signature = signParams({ folder, timestamp }, apiSecret);
+  return {
+    cloudName,
+    apiKey,
+    timestamp,
+    folder,
+    signature,
+    resourceType,
+    uploadUrl: `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`,
+  };
+}
+
+export function getCloudinarySignedDownloadUrl(assetUrl: string): string | null {
+  if (!isCloudinaryConfigured()) return null;
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  try {
+    const parsed = new URL(assetUrl);
+    if (parsed.hostname !== "res.cloudinary.com") return null;
+    const prefix = `/${cloudName}/`;
+    if (!parsed.pathname.startsWith(prefix)) return null;
+    const rest = parsed.pathname.slice(prefix.length);
+    const match = rest.match(/^(raw|image|video)\/upload\/(?:v\d+\/)?(.+)$/);
+    if (!match) return null;
+    const resourceType = match[1];
+    const rawPublicPath = decodeURIComponent(match[2]);
+    if (resourceType !== "raw") return assetUrl;
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = signParams(
+      { attachment: "false", public_id: rawPublicPath, timestamp, type: "upload" },
+      apiSecret,
+    );
+    return `https://api.cloudinary.com/v1_1/${cloudName}/raw/download?api_key=${encodeURIComponent(apiKey)}&attachment=false&public_id=${encodeURIComponent(rawPublicPath)}&timestamp=${timestamp}&type=upload&signature=${signature}`;
+  } catch {
+    return null;
+  }
+}
