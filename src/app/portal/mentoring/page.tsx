@@ -33,10 +33,10 @@ export default async function MentoringPage({ searchParams }: { searchParams: Pr
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
   const [profilesSnapshot, sessionsSnapshot, coursesSnapshot, liveClassesSnapshot] = await Promise.all([
-    db.collection("profiles").limit(300).get(),
-    isSuperAdmin ? db.collection("mentorSessions").limit(100).get() : db.collection("mentorSessions").where("mentorUid", "==", identity.uid).limit(100).get(),
-    db.collection("courses").limit(200).get(),
-    db.collection("liveClasses").limit(100).get(),
+    db.collection("profiles").limit(2000).get(),
+    isSuperAdmin ? db.collection("mentorSessions").limit(500).get() : db.collection("mentorSessions").where("mentorUid", "==", identity.uid).limit(500).get(),
+    db.collection("courses").limit(500).get(),
+    db.collection("liveClasses").limit(500).get(),
   ]);
 
   const allProfiles = profilesSnapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() })) as MentorSessionRow[];
@@ -91,6 +91,13 @@ export default async function MentoringPage({ searchParams }: { searchParams: Pr
     <div className="portal-subnav"><Link className="back-link" href={isSuperAdmin ? "/portal/admin" : "/portal"}>← {isSuperAdmin ? "Admin overview" : "Portal home"}</Link><span className="eyebrow">Mentor workspace</span></div>
     <div className="portal-topline mentor-topline"><div className="portal-brandline"><span className="portal-avatar">{identity.displayName.charAt(0).toUpperCase()}</span><div><span className="eyebrow">Guide &amp; oversee with Masjid Academy</span><h1>As-salamu alaykum, {identity.displayName.split(" ")[0]}.</h1></div></div><LogoutButton /></div>
     <div className="portal-welcome mentor-welcome"><div><span className="eyebrow">Your mentoring &amp; class control space</span><h2>Oversee tutor classes &amp; support learners.</h2><p>Join all assigned tutor live classes, pause or manage active rooms, and guide your assigned students.</p></div><a className="button button-light" href="#tutor-live-classes">Control live classes <span aria-hidden="true">→</span></a></div>
+    <div className="manager-inline-action" style={{ flexWrap: "wrap", gap: 8, marginBottom: 18 }}>
+      <Link className="button button-outline" href="/portal/schedules">Class Calendar</Link>
+      <Link className="button button-outline" href="/portal/progress">Learner Progress</Link>
+      <Link className="button button-outline" href="/portal/exams">Exams</Link>
+      <Link className="button button-outline" href="/portal/notifications">Notifications</Link>
+      <Link className="button button-outline" href="/portal/tickets">Support Desk</Link>
+    </div>
     {params.saved && <p className="form-notice form-success" role="status">{params.saved === "session" ? "Your session is scheduled." : params.saved === "live" ? "Live class control updated." : "The session update has been saved."}</p>}
     {params.error && <p className="form-notice form-error" role="alert">{params.error === "student" ? "That learner is no longer assigned to your account." : params.error === "live" ? "Could not update that live class. Check permissions and meeting URL." : "Check the session details and try again."}</p>}
     <div className="portal-stats">

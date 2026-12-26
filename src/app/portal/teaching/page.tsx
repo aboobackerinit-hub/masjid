@@ -2,9 +2,11 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { KithaabReader, type KithaabBook } from "@/components/kithaab-reader";
 import { LogoutButton } from "@/components/logout-button";
-import { endLiveClassAction, saveTutorBankDetailsAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
+import { acceptTutorAgreementAction, endLiveClassAction, saveTutorBankDetailsAction, submitTaqreerReportAction } from "@/app/portal/teaching/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
+import { getAllCourseModulesMap, type AcademyModuleRow } from "@/lib/courses";
+import { getActiveTutorAgreement, hasTutorAcceptedVersion } from "@/lib/legal";
 
 export const dynamic = "force-dynamic";
 
@@ -57,16 +59,51 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   const identity = await getFirebaseIdentity();
   if (!identity) redirect("/login?role=tutor&next=%2Fportal%2Fteaching");
   if (!["tutor", "super_admin"].includes(identity.role) || identity.approvalStatus !== "approved") redirect("/portal");
+
+  if (identity.role === "tutor") {
+    const activeAgreement = await getActiveTutorAgreement();
+    if (activeAgreement && !(await hasTutorAcceptedVersion(identity.uid, activeAgreement.version))) {
+      return (
+        <section className="section portal-page">
+          <div className="shell manager-shell" style={{ maxWidth: 780 }}>
+            <div className="portal-subnav">
+              <Link className="back-link" href="/portal">← Portal home</Link>
+              <span className="eyebrow">Tutor Onboarding Agreement · {activeAgreement.version}</span>
+            </div>
+            <div className="manager-refund-card">
+              <span className="eyebrow">Required before teaching access</span>
+              <h1 style={{ marginTop: 8 }}>{activeAgreement.title}</h1>
+              {activeAgreement.approvedBy && <p className="portal-subtle-copy">Reference: {activeAgreement.approvedBy}</p>}
+              <div style={{ maxHeight: 360, overflowY: "auto", padding: 16, margin: "16px 0", borderRadius: 10, border: "1px solid #d5e8da", background: "#f8fcf9", whiteSpace: "pre-wrap", lineHeight: 1.75 }}>
+                {activeAgreement.body}
+              </div>
+              <form action={acceptTutorAgreementAction}>
+                <input type="hidden" name="agreementVersion" value={activeAgreement.version} />
+                <label style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 14, fontWeight: 650 }}>
+                  <input type="checkbox" name="acceptAgreement" required />
+                  <span>I have read and agree to comply with {activeAgreement.title} ({activeAgreement.version}).</span>
+                </label>
+                <div className="manager-inline-action">
+                  <button className="button button-primary" type="submit">Accept Agreement &amp; Enter Workspace →</button>
+                  <LogoutButton />
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      );
+    }
+  }
   const { db } = getFirebaseAdmin();
   const isSuperAdmin = identity.role === "super_admin";
   const [courseRows, liveRows, tutorProfileDoc, remunerationSnap, majlisSnap, directStudentsSnap, studyMaterialsSnap] = await Promise.all([
-    isSuperAdmin ? db.collection("courses").limit(200).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
-    isSuperAdmin ? db.collection("liveClasses").limit(100).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(50).get(),
+    isSuperAdmin ? db.collection("courses").limit(500).get() : db.collection("courses").where("tutorUid", "==", identity.uid).get(),
+    isSuperAdmin ? db.collection("liveClasses").limit(500).get() : db.collection("liveClasses").where("tutorUid", "==", identity.uid).limit(300).get(),
     db.collection("profiles").doc(identity.uid).get(),
-    isSuperAdmin ? db.collection("tutorRemunerations").limit(100).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(100).get(),
+    isSuperAdmin ? db.collection("tutorRemunerations").limit(500).get() : db.collection("tutorRemunerations").where("tutorUid", "==", identity.uid).limit(500).get(),
     db.collection("announcements").where("kind", "==", "live_class").limit(50).get(),
-    isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(200).get(),
-    db.collection("studyMaterials").where("isPublished", "==", true).limit(150).get(),
+    isSuperAdmin ? Promise.resolve(null) : db.collection("profiles").where("tutorUid", "==", identity.uid).limit(500).get(),
+    db.collection("studyMaterials").where("isPublished", "==", true).limit(300).get(),
   ]);
   const directStudentDocs = (directStudentsSnap?.docs ?? []).filter((doc) => doc.data().role === "student");
   const directStudentIds = directStudentDocs.map((doc) => doc.id);
@@ -74,7 +111,7 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
 
   const enrollmentMap = new Map<string, FirebaseFirestore.QueryDocumentSnapshot>();
   if (isSuperAdmin) {
-    const snap = await db.collection("enrollments").limit(500).get();
+    const snap = await db.collection("enrollments").limit(2500).get();
     snap.docs.forEach((doc) => enrollmentMap.set(doc.id, doc));
   } else {
     const chunkQueries: Promise<FirebaseFirestore.QuerySnapshot>[] = [];
@@ -102,7 +139,10 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
         missingCourseIds.add(cId);
       }
     });
-    const extraCourses = await Promise.all(Array.from(missingCourseIds).map((cId) => db.collection("courses").doc(cId).get()));
+    const missingList = Array.from(missingCourseIds);
+    const extraCourses = missingList.length
+      ? await db.getAll(...missingList.map((cId) => db.collection("courses").doc(cId)))
+      : [];
     extraCourses.forEach((doc) => {
       if (doc.exists) courseDocMap.set(doc.id, doc);
     });
@@ -151,23 +191,24 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   const totalReceived = remunerations.filter((r) => r.status === "received").reduce((sum, r) => sum + r.amountInr, 0);
   const totalPending = remunerations.filter((r) => r.status !== "received").reduce((sum, r) => sum + r.amountInr, 0);
 
-  const courses = await Promise.all(Array.from(courseDocMap.values()).map(async (courseDoc) => {
+  const modulesByCourse: Map<string, AcademyModuleRow[]> = courseDocMap.size
+    ? await getAllCourseModulesMap(new Set(courseDocMap.keys()))
+    : new Map<string, AcademyModuleRow[]>();
+
+  const courses = Array.from(courseDocMap.values()).map((courseDoc) => {
     const row = courseDoc.data() ?? {};
-    const modulesSnapshot = await courseDoc.ref.collection("modules").get();
-    const modules = await Promise.all(modulesSnapshot.docs.map(async (moduleDoc) => {
-      const module = moduleDoc.data();
-      const lessonsSnapshot = await moduleDoc.ref.collection("lessons").get();
-      return {
-        id: moduleDoc.id, title: String(module.title ?? ""), sort_order: Number(module.sortOrder ?? 0),
-        lessons: lessonsSnapshot.docs.map((lessonDoc) => ({
-          id: lessonDoc.id,
-          title: String(lessonDoc.data().title ?? ""),
-          videoUrl: lessonDoc.data().videoUrl ? String(lessonDoc.data().videoUrl) : null,
-          pdfUrl: lessonDoc.data().pdfUrl ? String(lessonDoc.data().pdfUrl) : null,
-          audioUrl: lessonDoc.data().audioUrl ? String(lessonDoc.data().audioUrl) : null,
-          sort_order: Number(lessonDoc.data().sortOrder ?? 0),
-        })).sort((a, b) => a.sort_order - b.sort_order),
-      };
+    const modules = (modulesByCourse.get(courseDoc.id) ?? []).map((mod) => ({
+      id: mod.id,
+      title: mod.title,
+      sort_order: mod.sortOrder,
+      lessons: mod.lessons.map((lessonDoc) => ({
+        id: lessonDoc.id,
+        title: lessonDoc.title,
+        videoUrl: lessonDoc.videoUrl,
+        pdfUrl: lessonDoc.pdfUrl,
+        audioUrl: lessonDoc.audioUrl,
+        sort_order: lessonDoc.sortOrder,
+      })),
     }));
     return {
       id: courseDoc.id, title: String(row.title ?? ""), slug: String(row.slug ?? ""),
@@ -186,9 +227,9 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
               audioUrl: item.audioUrl ? String(item.audioUrl) : null,
             }))
         : [],
-      createdAt: row.createdAt, modules: modules.sort((a, b) => a.sort_order - b.sort_order),
+      createdAt: row.createdAt, modules,
     };
-  }));
+  });
   courses.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
 
   const courseById = new Map(courses.map((course) => [course.id, course]));
@@ -301,6 +342,11 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
           <Link href="/portal/teaching?tab=taqreer" className={activeTab === "taqreer" ? "active" : ""}><span aria-hidden="true">▤</span> Taqreer</Link>
           <Link href="/portal/teaching?tab=mukafaah" className={activeTab === "mukafaah" ? "active" : ""}><span aria-hidden="true">◈</span> Mukafa&apos;ah</Link>
           <Link href="/portal/teaching?tab=profile" className={activeTab === "profile" ? "active" : ""}><span aria-hidden="true">◎</span> Profile</Link>
+          <Link href="/portal/schedules"><span aria-hidden="true">◷</span> Schedules</Link>
+          <Link href="/portal/progress"><span aria-hidden="true">✳</span> Progress</Link>
+          <Link href="/portal/exams"><span aria-hidden="true">✓</span> Exams</Link>
+          <Link href="/portal/notifications"><span aria-hidden="true">◉</span> Alerts</Link>
+          <Link href="/portal/tickets"><span aria-hidden="true">✉</span> Support</Link>
         </nav>
         <div className="tutor-sidebar-footer"><LogoutButton /></div>
       </aside>

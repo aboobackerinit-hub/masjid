@@ -3,9 +3,11 @@ import { redirect } from "next/navigation";
 import { CourseCard } from "@/components/course-card";
 import { KithaabReader, type KithaabBook } from "@/components/kithaab-reader";
 import { LogoutButton } from "@/components/logout-button";
+import { toggleProgressItemAction } from "@/app/portal/progress/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, getFirebaseProfile } from "@/lib/firebase/server-auth";
 import { getPublishedAnnouncements, getPublishedStudyMaterials, getVideoEmbedUrl, mapFirebaseCourse, type Course, type StudyMaterial } from "@/lib/courses";
+import { ensureStudentId } from "@/lib/student-ids";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +37,10 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
 
   let courses: Course[] = [];
   let enrollmentCount = 0;
+  let studentIdBadge = "";
+  let unreadNotifications = 0;
+  let recentBooks: { bookKey: string; title: string; lastPage: number }[] = [];
+  let completedLessonKeys = new Set<string>();
   let activeLiveClasses: { id: string; title: string; courseTitle: string; tutorName: string; meetingUrl: string }[] = [];
   let courseMaterials: StudyMaterial[] = [];
   let activeCourse: Course | null = null;
@@ -43,14 +49,33 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
 
   if (role === "student") {
     const { db } = getFirebaseAdmin();
-    const rows = await db.collection("enrollments").where("studentUid", "==", identity.uid).get();
+    const existingStudentId = profile?.studentId && /^MA\d{6,}$/i.test(String(profile.studentId))
+      ? String(profile.studentId)
+      : "";
+    studentIdBadge = existingStudentId || ((await ensureStudentId(identity.uid)) ?? "");
+    const [rows, notifSnap, recentSnap, progSnap] = await Promise.all([
+      db.collection("enrollments").where("studentUid", "==", identity.uid).get(),
+      db.collection("notifications").where("recipientUid", "==", identity.uid).where("read", "==", false).limit(50).get(),
+      db.collection("kithaabProgress").where("uid", "==", identity.uid).limit(10).get(),
+      db.collection("learningProgress").where("studentUid", "==", identity.uid).limit(200).get(),
+    ]);
+    unreadNotifications = notifSnap.size;
+    recentBooks = recentSnap.docs
+      .map((d) => ({ bookKey: String(d.data().bookKey ?? ""), title: String(d.data().title ?? "Kithaab"), lastPage: Number(d.data().lastPage ?? 1), ts: d.data().updatedAt?.toMillis?.() ?? 0 }))
+      .sort((a, b) => b.ts - a.ts)
+      .slice(0, 4);
+    completedLessonKeys = new Set(
+      progSnap.docs.filter((d) => d.data().completed === true).map((d) => `${String(d.data().courseId ?? "")}::${String(d.data().itemId ?? "")}`),
+    );
     const activeRows = rows.docs.filter((row) => row.data().state === "active");
-    const enrolledCourseIds = new Set(activeRows.map((row) => String(row.data().courseId ?? "")).filter(Boolean));
-    courses = (await Promise.all(activeRows.map(async (row) => {
-      const courseId = String(row.data().courseId ?? "");
-      const courseDoc = await db.collection("courses").doc(courseId).get();
-      return courseDoc.exists ? mapFirebaseCourse(courseDoc.id, courseDoc.data()!) : null;
-    }))).filter((course): course is Course => course !== null);
+    const uniqueCourseIds = Array.from(new Set(activeRows.map((row) => String(row.data().courseId ?? "")).filter(Boolean)));
+    const enrolledCourseIds = new Set(uniqueCourseIds);
+    const courseDocs = uniqueCourseIds.length
+      ? await db.getAll(...uniqueCourseIds.map((courseId) => db.collection("courses").doc(courseId)))
+      : [];
+    courses = courseDocs
+      .filter((courseDoc) => courseDoc.exists)
+      .map((courseDoc) => mapFirebaseCourse(courseDoc.id, courseDoc.data()!));
     enrollmentCount = courses.length;
 
     const [liveRows, materialsRes] = await Promise.all([
@@ -110,6 +135,8 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
               title: `${activeCourse.title} · Kithaab`,
               proxyUrl: `/api/kithaab/pdf?courseId=${courseIdSafe}&bookId=syllabus`,
               audioUrl: activeCourse.syllabus_audio_url ?? null,
+              language: activeCourse.language ?? null,
+              allowDownload: activeCourse.allow_download !== false,
             }]
           : []),
         ...(activeCourse.kithaab_books ?? []).map((b) => {
@@ -119,6 +146,8 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
             title: b.title,
             proxyUrl: `/api/kithaab/pdf?courseId=${courseIdSafe}&bookId=${encodeURIComponent(bId)}`,
             audioUrl: b.audioUrl ?? null,
+            language: activeCourse!.language ?? null,
+            allowDownload: activeCourse!.allow_download !== false,
           };
         }),
         ...activeCourseModules.flatMap((m) =>
@@ -131,6 +160,8 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
                 title: `${m.title} · ${l.title}`,
                 proxyUrl: `/api/kithaab/pdf?courseId=${courseIdSafe}&bookId=${encodeURIComponent(bId)}`,
                 audioUrl: (l as { audio_url?: string | null }).audio_url ?? null,
+                language: activeCourse!.language ?? null,
+                allowDownload: activeCourse!.allow_download !== false,
               };
             }),
         ),
@@ -143,6 +174,9 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
               title: item.title,
               proxyUrl: `/api/kithaab/pdf?courseId=${courseIdSafe}&bookId=${encodeURIComponent(bId)}`,
               audioUrl: item.audio_url ?? null,
+              author: item.author ?? null,
+              language: item.language ?? null,
+              allowDownload: item.allow_download !== false,
             };
           }),
       ];
@@ -151,11 +185,21 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
 
   return (
     <section className="portal-page section"><div className="shell">
-      <div className="portal-topline"><div className="portal-brandline"><span className="portal-avatar">{displayName.charAt(0).toUpperCase()}</span><div><span className="eyebrow">{roleNames[role] ?? "Academy portal"}</span><h1>As-salamu alaykum, {displayName.split(" ")[0]}.</h1></div></div><LogoutButton /></div>
+      <div className="portal-topline"><div className="portal-brandline"><span className="portal-avatar">{displayName.charAt(0).toUpperCase()}</span><div><span className="eyebrow">{roleNames[role] ?? "Academy portal"}{studentIdBadge ? ` · ${studentIdBadge}` : ""}</span><h1>As-salamu alaykum, {displayName.split(" ")[0]}.</h1></div></div><LogoutButton /></div>
       {role === "student" ? <>
         {params.enrolled && <p className="form-notice form-success" role="status">You’re enrolled. Your course is ready in your learning library.</p>}
         <div className="portal-welcome"><div><span className="eyebrow">Your learning space</span><h2>Keep your learning moving.</h2><p>Join your live classes, flip through your Kithaab books, and follow your lessons.</p></div><Link className="button button-light" href="/courses">Explore courses <span aria-hidden="true">→</span></Link></div>
-        <div className="portal-stats"><article><span>Enrolled courses</span><strong>{enrollmentCount}</strong></article><article><span>Account email</span><strong className="portal-email">{identity.email}</strong></article><article><span>Live classes now</span><strong>{activeLiveClasses.length}</strong></article></div>
+        <div className="portal-stats"><article><span>Student ID</span><strong>{studentIdBadge || "Assigned"}</strong></article><article><span>Enrolled courses</span><strong>{enrollmentCount}</strong></article><article><span>Live classes now</span><strong>{activeLiveClasses.length}</strong></article><article><span>Unread alerts</span><strong>{unreadNotifications}</strong></article></div>
+        <div className="manager-inline-action" style={{ flexWrap: "wrap", gap: 8, marginBottom: 22 }}>
+          <Link className="button button-outline" href="/portal/schedules">Schedules &amp; Calendar</Link>
+          <Link className="button button-outline" href="/portal/progress">Learning Progress</Link>
+          <Link className="button button-outline" href="/portal/exams">Exams &amp; Quizzes</Link>
+          <Link className="button button-outline" href="/portal/certificates">Certificates</Link>
+          <Link className="button button-outline" href="/portal/feedback">Feedback</Link>
+          <Link className="button button-outline" href="/portal/notifications">Notifications{unreadNotifications > 0 ? ` (${unreadNotifications})` : ""}</Link>
+          <Link className="button button-outline" href="/portal/tickets">Help &amp; Tickets</Link>
+          <Link className="button button-outline" href={`/portal/students/${identity.uid}`}>My Full Record</Link>
+        </div>
         {activeLiveClasses.length > 0 && <section className="portal-live-banner"><div className="section-heading portal-section-heading"><div><span className="eyebrow">Live classroom</span><h2>Join your live classes</h2></div></div><div className="live-class-list">{activeLiveClasses.map((live) => <article className="live-class-card" key={live.id}><div><span className="state-pill state-live">LIVE NOW</span><h3>{live.title}</h3><p>{live.courseTitle} · Tutor: {live.tutorName}</p></div><a className="button button-primary" href={`/api/classroom/redirect?id=${live.id}`} target="_blank" rel="noopener noreferrer">Join Class <span aria-hidden="true">↗</span></a></article>)}</div></section>}
 
         <div className="section-heading portal-section-heading"><div><span className="eyebrow">Your library</span><h2>My classes</h2></div></div>
@@ -178,6 +222,17 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
                 </div>
               )}
             </div>
+
+            {recentBooks.length > 0 && (
+              <div className="manager-inline-action" style={{ marginBottom: 14, flexWrap: "wrap", gap: 8 }}>
+                <span className="eyebrow" style={{ margin: 0 }}>Recently opened:</span>
+                {recentBooks.map((rb) => (
+                  <span key={rb.bookKey} className="state-pill state-active">
+                    {rb.title} · p.{rb.lastPage}
+                  </span>
+                ))}
+              </div>
+            )}
 
             {activeCourseBooks.length > 0 ? (
               <KithaabReader books={activeCourseBooks} courseTitle={activeCourse.title} />
@@ -207,7 +262,20 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
                               const videoEmbed = getVideoEmbedUrl(lesson.video_url);
                               return (
                                 <li key={lesson.id}>
-                                  <div className="lesson-row-head"><strong>{lesson.title}</strong></div>
+                                  <div className="lesson-row-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                                    <strong>{lesson.title}</strong>
+                                    <form action={toggleProgressItemAction}>
+                                      <input type="hidden" name="courseId" value={activeCourse!.id} />
+                                      <input type="hidden" name="itemId" value={`lesson_${module.id}_${lesson.id}`} />
+                                      <input type="hidden" name="itemKind" value="lesson" />
+                                      <input type="hidden" name="itemTitle" value={`${module.title} · ${lesson.title}`} />
+                                      <input type="hidden" name="completed" value={String(!completedLessonKeys.has(`${activeCourse!.id}::lesson_${module.id}_${lesson.id}`))} />
+                                      <input type="hidden" name="returnTo" value={`/portal?courseId=${activeCourse!.id}#kithaab`} />
+                                      <button type="submit" className="kithaab-chip-btn">
+                                        {completedLessonKeys.has(`${activeCourse!.id}::lesson_${module.id}_${lesson.id}`) ? "✓ Completed" : "Mark Complete"}
+                                      </button>
+                                    </form>
+                                  </div>
                                   {lesson.summary && <p className="lesson-row-summary">{lesson.summary}</p>}
                                   {videoEmbed?.type === "iframe" && <div className="video-frame video-frame-sm"><iframe src={videoEmbed.src} title={lesson.title} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen /></div>}
                                   {videoEmbed?.type === "video" && <video className="video-player" controls src={videoEmbed.src} />}

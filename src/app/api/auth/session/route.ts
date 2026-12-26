@@ -1,5 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
+import { verifyTurnstileToken } from "@/lib/turnstile";
+import { ensureStudentId } from "@/lib/student-ids";
 import { FIREBASE_SESSION_COOKIE, getIdentityFromClaims, isAllowlistedManager, isAllowlistedMentor, isAllowlistedSuperAdmin, isAllowlistedTutor } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
@@ -17,12 +19,14 @@ function safeNextPath(value: unknown) {
 export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "Request origin is not allowed." }, { status: 403 });
   if (!isFirebaseAdminConfigured()) return NextResponse.json({ error: "Firebase server authentication is not configured." }, { status: 503 });
-  let body: { idToken?: string; next?: string };
+  let body: { idToken?: string; next?: string; turnstileToken?: string };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid sign-in request." }, { status: 400 });
   }
+  const turnstileOk = await verifyTurnstileToken(body.turnstileToken);
+  if (!turnstileOk) return NextResponse.json({ error: "Security verification failed." }, { status: 400 });
   if (!body.idToken || body.idToken.length > 20000) return NextResponse.json({ error: "A Firebase sign-in token is required." }, { status: 400 });
 
   try {
@@ -53,6 +57,9 @@ export async function POST(request: NextRequest) {
       await profileRef.set({ role: "mentor", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
     } else if (identity.role === "tutor" && isAllowlistedTutor(identity.email) && (profile.data()?.role !== "tutor" || profile.data()?.approvalStatus !== "approved")) {
       await profileRef.set({ role: "tutor", approvalStatus: "approved", updatedAt: new Date() }, { merge: true });
+    }
+    if (identity.role === "student") {
+      await ensureStudentId(identity.uid);
     }
 
     const expiresIn = 5 * 24 * 60 * 60 * 1000;

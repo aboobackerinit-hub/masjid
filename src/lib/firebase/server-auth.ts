@@ -1,6 +1,7 @@
 import "server-only";
 
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 
 export const FIREBASE_SESSION_COOKIE = "__session";
@@ -68,14 +69,15 @@ export function getIdentityFromClaims(claims: Record<string, unknown>): Firebase
   };
 }
 
-export async function getFirebaseIdentity(): Promise<FirebaseIdentity | null> {
+export const getFirebaseIdentity = cache(async (): Promise<FirebaseIdentity | null> => {
   if (!isFirebaseAdminConfigured()) return null;
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get(FIREBASE_SESSION_COOKIE)?.value;
   if (!sessionCookie) return null;
   try {
     const { auth } = getFirebaseAdmin();
-    const claims = await auth.verifySessionCookie(sessionCookie, true);
+    // Local cryptographic session verification skips blocking remote revocation RPC on every render
+    const claims = await auth.verifySessionCookie(sessionCookie, false);
     const identity = getIdentityFromClaims(claims as Record<string, unknown>);
     if (identity.role !== "student" && claims.email_verified !== true) return null;
     if (identity.role === "super_admin" && isAllowlistedSuperAdmin(identity.email)) return identity;
@@ -91,7 +93,7 @@ export async function getFirebaseIdentity(): Promise<FirebaseIdentity | null> {
   } catch {
     return null;
   }
-}
+});
 
 export function hasWorkspacePermission(identity: FirebaseIdentity, permission: string) {
   if (identity.role === "super_admin") return true;
@@ -100,12 +102,12 @@ export function hasWorkspacePermission(identity: FirebaseIdentity, permission: s
   return identity.permissions.includes(permission);
 }
 
-export async function getFirebaseProfile(uid: string) {
-  if (!isFirebaseAdminConfigured()) return null;
+export const getFirebaseProfile = cache(async (uid: string) => {
+  if (!isFirebaseAdminConfigured() || !uid) return null;
   const { db } = getFirebaseAdmin();
   const snapshot = await db.collection("profiles").doc(uid).get();
   return snapshot.exists ? snapshot.data() ?? null : null;
-}
+});
 
 export async function requireFirebaseIdentity() {
   const identity = await getFirebaseIdentity();

@@ -5,8 +5,8 @@ import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
 
 export const runtime = "nodejs";
 
-const REQUIRED_MS = 20 * 60 * 1000;
-const STALE_HEARTBEAT_MS = 5 * 60 * 1000;
+const DEFAULT_REQUIRED_MINUTES = 22;
+const STALE_HEARTBEAT_MS = 180 * 1000;
 
 export async function POST(request: NextRequest) {
   if (!isFirebaseAdminConfigured()) {
@@ -31,6 +31,41 @@ export async function POST(request: NextRequest) {
   }
 
   const { db } = getFirebaseAdmin();
+  const [settingsSnap, liveInitialSnap] = await Promise.all([
+    db.collection("academySettings").doc("public").get(),
+    db.collection("liveClasses").doc(liveClassId).get(),
+  ]);
+  if (!liveInitialSnap.exists) {
+    return NextResponse.json({ error: "Class not found" }, { status: 404 });
+  }
+
+  const initialData = liveInitialSnap.data() ?? {};
+  const isStaffMonitor = ["super_admin", "manager", "mentor"].includes(identity.role);
+  if (identity.role === "tutor" && initialData.tutorUid && String(initialData.tutorUid) !== identity.uid) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (identity.role === "student") {
+    if (initialData.studentUid && String(initialData.studentUid) !== identity.uid) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+    if (initialData.courseId) {
+      const enrollment = await db.collection("enrollments").doc(`${identity.uid}_${String(initialData.courseId)}`).get();
+      if (!enrollment.exists || enrollment.data()?.state !== "active") {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+  } else if (identity.role !== "tutor" && !isStaffMonitor) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const settings = settingsSnap.exists ? settingsSnap.data() ?? {} : {};
+  const requiredMinutes = [20, 22].includes(Number(settings.attendanceRequiredMinutes))
+    ? Number(settings.attendanceRequiredMinutes)
+    : DEFAULT_REQUIRED_MINUTES;
+  const requireOverlapping = settings.requireOverlappingPresence !== false;
+  const requiredMs = requiredMinutes * 60 * 1000;
+  const defaultRemunerationInr = Number(settings.defaultClassRemunerationInr ?? 250);
+
   const ref = db.collection("liveClasses").doc(liveClassId);
 
   try {
@@ -48,74 +83,95 @@ export async function POST(request: NextRequest) {
       let sessionStartedAtMs: number | null = data.sessionStartedAt?.toMillis?.() ?? null;
       let tutorAccumulatedMs: number = Number(data.tutorAccumulatedMs ?? 0);
       let tutorActiveSegmentStartMs: number | null = data.tutorActiveSegmentStart?.toMillis?.() ?? null;
-      const tutorLastHeartbeatMs: number | null = data.tutorLastHeartbeatAt?.toMillis?.() ?? null;
+      let tutorLastHeartbeatMs: number | null = data.tutorLastHeartbeatAt?.toMillis?.() ?? null;
+      let studentLastHeartbeatMs: number | null = data.studentLastHeartbeatAt?.toMillis?.() ?? null;
+      let tutorPresent = Boolean(data.tutorPresent) && tutorLastHeartbeatMs !== null && nowMs - tutorLastHeartbeatMs <= STALE_HEARTBEAT_MS;
+      let studentPresent = Boolean(data.studentPresent) && studentLastHeartbeatMs !== null && nowMs - studentLastHeartbeatMs <= STALE_HEARTBEAT_MS;
       let recorded = Boolean(data.remunerationRecorded);
 
-      if (identity.role === "student" && event !== "leave") {
-        if (!studentJoinedAtMs) {
-          studentJoinedAtMs = nowMs;
-          updates.studentJoinedAt = now;
-          updates.firstStudentUid = identity.uid;
-          updates.firstStudentName = identity.displayName;
+      // Finalize any valid elapsed presence before applying current transition
+      if (tutorActiveSegmentStartMs !== null) {
+        if (requireOverlapping) {
+          const tutorValidEnd = tutorPresent
+            ? (tutorLastHeartbeatMs !== null ? Math.min(nowMs, tutorLastHeartbeatMs + STALE_HEARTBEAT_MS) : nowMs)
+            : (tutorLastHeartbeatMs !== null ? tutorLastHeartbeatMs : tutorActiveSegmentStartMs);
+          const studentValidEnd = studentPresent
+            ? (studentLastHeartbeatMs !== null ? Math.min(nowMs, studentLastHeartbeatMs + STALE_HEARTBEAT_MS) : nowMs)
+            : (studentLastHeartbeatMs !== null ? studentLastHeartbeatMs : tutorActiveSegmentStartMs);
+          const overlapEnd = Math.min(nowMs, tutorValidEnd, studentValidEnd);
+          if (overlapEnd > tutorActiveSegmentStartMs) {
+            tutorAccumulatedMs += overlapEnd - tutorActiveSegmentStartMs;
+            updates.tutorAccumulatedMs = tutorAccumulatedMs;
+          }
+          tutorActiveSegmentStartMs = overlapEnd;
+        } else {
+          const lastSeen = tutorLastHeartbeatMs ?? tutorActiveSegmentStartMs;
+          const validEnd = Math.min(nowMs, lastSeen + STALE_HEARTBEAT_MS);
+          if (validEnd > tutorActiveSegmentStartMs) {
+            tutorAccumulatedMs += validEnd - tutorActiveSegmentStartMs;
+            updates.tutorAccumulatedMs = tutorAccumulatedMs;
+          }
+          tutorActiveSegmentStartMs = validEnd;
+        }
+      }
+
+      if (identity.role === "student") {
+        if (event === "leave") {
+          studentPresent = false;
+          updates.studentPresent = false;
+          updates.studentLastHeartbeatAt = now;
+        } else {
+          studentPresent = true;
+          studentLastHeartbeatMs = nowMs;
+          updates.studentPresent = true;
+          updates.studentLastHeartbeatAt = now;
+          if (!studentJoinedAtMs) {
+            studentJoinedAtMs = nowMs;
+            updates.studentJoinedAt = now;
+            updates.firstStudentUid = identity.uid;
+            updates.firstStudentName = identity.displayName;
+          }
         }
       }
 
       if (identity.role === "tutor") {
-        if (event !== "leave" && !tutorJoinedAtMs) {
-          tutorJoinedAtMs = nowMs;
-          updates.tutorJoinedAt = now;
-        }
-
-        if (tutorActiveSegmentStartMs !== null) {
-          const lastSeen = tutorLastHeartbeatMs ?? tutorActiveSegmentStartMs;
-          if (event === "leave") {
-            const effectiveEnd = Math.min(nowMs, lastSeen + STALE_HEARTBEAT_MS);
-            if (effectiveEnd > tutorActiveSegmentStartMs) {
-              tutorAccumulatedMs += effectiveEnd - tutorActiveSegmentStartMs;
-            }
-            tutorActiveSegmentStartMs = null;
-            updates.tutorActiveSegmentStart = null;
-            updates.tutorAccumulatedMs = tutorAccumulatedMs;
-          } else if (nowMs - lastSeen > STALE_HEARTBEAT_MS) {
-            const effectiveEnd = lastSeen + 120_000;
-            if (effectiveEnd > tutorActiveSegmentStartMs) {
-              tutorAccumulatedMs += effectiveEnd - tutorActiveSegmentStartMs;
-            }
-            tutorActiveSegmentStartMs = nowMs;
-            updates.tutorActiveSegmentStart = now;
-            updates.tutorAccumulatedMs = tutorAccumulatedMs;
-          } else if (sessionStartedAtMs !== null) {
-            const delta = nowMs - tutorActiveSegmentStartMs;
-            if (delta > 0) {
-              tutorAccumulatedMs += delta;
-              tutorActiveSegmentStartMs = nowMs;
-              updates.tutorActiveSegmentStart = now;
-              updates.tutorAccumulatedMs = tutorAccumulatedMs;
-            }
-          }
+        if (event === "leave") {
+          tutorPresent = false;
+          updates.tutorPresent = false;
           updates.tutorLastHeartbeatAt = now;
-        } else if (event === "join" || event === "heartbeat") {
-          if (sessionStartedAtMs !== null) {
-            tutorActiveSegmentStartMs = nowMs;
-            updates.tutorActiveSegmentStart = now;
-          }
+        } else {
+          tutorPresent = true;
+          tutorLastHeartbeatMs = nowMs;
+          updates.tutorPresent = true;
           updates.tutorLastHeartbeatAt = now;
+          if (!tutorJoinedAtMs) {
+            tutorJoinedAtMs = nowMs;
+            updates.tutorJoinedAt = now;
+          }
         }
       }
 
       if (sessionStartedAtMs === null && tutorJoinedAtMs !== null && studentJoinedAtMs !== null) {
         sessionStartedAtMs = Math.max(tutorJoinedAtMs, studentJoinedAtMs);
         updates.sessionStartedAt = Timestamp.fromMillis(sessionStartedAtMs);
-        if (identity.role === "tutor" || (tutorLastHeartbeatMs !== null && nowMs - tutorLastHeartbeatMs <= STALE_HEARTBEAT_MS)) {
-          tutorActiveSegmentStartMs = nowMs;
-          updates.tutorActiveSegmentStart = now;
-        }
       }
 
-      if (tutorAccumulatedMs >= REQUIRED_MS && !recorded && data.tutorUid) {
+      const canAccumulateNow = requireOverlapping
+        ? (tutorPresent && studentPresent)
+        : (sessionStartedAtMs !== null && tutorPresent);
+
+      if (canAccumulateNow) {
+        updates.tutorActiveSegmentStart = now;
+      } else {
+        updates.tutorActiveSegmentStart = null;
+      }
+
+      if (tutorAccumulatedMs >= requiredMs && !recorded && data.tutorUid) {
         recorded = true;
         updates.remunerationRecorded = true;
         updates.attendanceQualified = true;
+        updates.qualifiedAt = now;
+        updates.requiredMinutesApplied = requiredMinutes;
         const remRef = db.collection("tutorRemunerations").doc(`att_${liveClassId}`);
         tx.set(remRef, {
           tutorUid: String(data.tutorUid),
@@ -125,7 +181,7 @@ export async function POST(request: NextRequest) {
           studentUid: data.firstStudentUid ? String(data.firstStudentUid) : null,
           studentName: String(data.firstStudentName ?? "Student"),
           liveClassId,
-          amountInr: Number(data.remunerationInr ?? 250),
+          amountInr: Number(data.remunerationInr ?? defaultRemunerationInr),
           status: "pending",
           date: now,
           createdAt: FieldValue.serverTimestamp(),
@@ -137,7 +193,12 @@ export async function POST(request: NextRequest) {
       return {
         tutorJoined: tutorJoinedAtMs !== null,
         studentJoined: studentJoinedAtMs !== null,
+        tutorPresent,
+        studentPresent,
+        bothActive: canAccumulateNow,
+        paused: sessionStartedAtMs !== null && !canAccumulateNow && !recorded,
         elapsedMinutes: Math.floor(tutorAccumulatedMs / 60000),
+        requiredMinutes,
         recorded,
       };
     });

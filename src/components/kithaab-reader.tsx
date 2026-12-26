@@ -7,6 +7,9 @@ export type KithaabBook = {
   title: string;
   proxyUrl: string;
   audioUrl?: string | null;
+  author?: string | null;
+  language?: string | null;
+  allowDownload?: boolean;
 };
 
 type PdfDocLike = {
@@ -119,6 +122,8 @@ function KithaabBookCard({ book }: { book: KithaabBook }) {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [containerWidth, setContainerWidth] = useState(520);
   const [jumpValue, setJumpValue] = useState("1");
+  const [bookmarks, setBookmarks] = useState<number[]>([]);
+  const progressLoadedRef = useRef(false);
 
   // Read-aloud speech states
   const [speechState, setSpeechState] = useState<"idle" | "speaking" | "paused">("idle");
@@ -214,6 +219,20 @@ function KithaabBookCard({ book }: { book: KithaabBook }) {
         await pdfDocRef.current?.destroy?.();
         pdfDocRef.current = doc;
         setTotalPages(doc.numPages);
+        try {
+          const pRes = await fetch(`/api/kithaab/progress?bookKey=${encodeURIComponent(book.id)}`);
+          if (pRes.ok && !cancelled) {
+            const pData = await pRes.json();
+            if (Array.isArray(pData.bookmarks)) setBookmarks(pData.bookmarks);
+            if (typeof pData.lastPage === "number" && pData.lastPage >= 1 && pData.lastPage <= doc.numPages) {
+              setPageNum(pData.lastPage);
+              setJumpValue(String(pData.lastPage));
+            }
+          }
+        } catch {
+          // ignore
+        }
+        progressLoadedRef.current = true;
         setLoading(false);
       } catch {
         if (!cancelled) {
@@ -480,14 +499,58 @@ function KithaabBookCard({ book }: { book: KithaabBook }) {
   const onRightBtn = () => (readingDir === "rtl" ? goPrevPage() : goNextPage());
   const onRightEndBtn = () => (readingDir === "rtl" ? goFirstPage() : goLastPage());
 
+  const syncReadingProgress = useCallback((nextPage: number, nextBookmarks: number[]) => {
+    if (!progressLoadedRef.current || totalPages <= 0) return;
+    void fetch("/api/kithaab/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        bookKey: book.id,
+        title: book.title,
+        lastPage: nextPage,
+        totalPages,
+        bookmarks: nextBookmarks,
+      }),
+    }).catch(() => {});
+  }, [book.id, book.title, totalPages]);
+
+  const isBookmarked = bookmarks.includes(pageLeft) || (pageRight !== null && bookmarks.includes(pageRight));
+  const toggleBookmark = useCallback(() => {
+    const target = pageLeft;
+    setBookmarks((prev) => {
+      const next = prev.includes(target) ? prev.filter((p) => p !== target) : [...prev, target].sort((a, b) => a - b);
+      syncReadingProgress(pageLeft, next);
+      return next;
+    });
+  }, [pageLeft, syncReadingProgress]);
+
+  useEffect(() => {
+    if (!loading && totalPages > 0 && progressLoadedRef.current) {
+      const t = setTimeout(() => syncReadingProgress(pageNum, bookmarks), 800);
+      return () => clearTimeout(t);
+    }
+  }, [pageNum, bookmarks, loading, totalPages, syncReadingProgress]);
+
   return (
     <article className={`kithaab-card${isFullscreen ? " is-fullscreen" : ""}`} ref={cardRef}>
       <div className="kithaab-card-head">
         <div>
           <strong>{book.title}</strong>
-          <small>{totalPages ? `${pageRight ? `Pages ${pageLeft}-${pageRight}` : `Page ${pageLeft}`} of ${totalPages}` : "Opening book…"}</small>
+          <small>
+            {totalPages ? `${pageRight ? `Pages ${pageLeft}-${pageRight}` : `Page ${pageLeft}`} of ${totalPages}` : "Opening book…"}
+            {book.author ? ` · ${book.author}` : ""}
+            {book.language ? ` · ${book.language}` : ""}
+          </small>
         </div>
         <div className="kithaab-head-actions">
+          <button
+            type="button"
+            className="kithaab-chip-btn"
+            onClick={toggleBookmark}
+            title={isBookmarked ? "Remove bookmark" : "Bookmark this page"}
+          >
+            {isBookmarked ? "★ Saved" : "☆ Bookmark"}
+          </button>
           <button
             type="button"
             className="kithaab-chip-btn"
@@ -496,11 +559,30 @@ function KithaabBookCard({ book }: { book: KithaabBook }) {
           >
             {readingDir === "rtl" ? "RTL" : "LTR"}
           </button>
-          <a className="kithaab-chip-btn" href={book.proxyUrl} target="_blank" rel="noopener noreferrer">
-            PDF ↗
-          </a>
+          {book.allowDownload !== false ? (
+            <a className="kithaab-chip-btn" href={book.proxyUrl} target="_blank" rel="noopener noreferrer">
+              PDF ↗
+            </a>
+          ) : (
+            <span className="kithaab-chip-btn" title="Protected view-only library book">View Only</span>
+          )}
         </div>
       </div>
+      {bookmarks.length > 0 && (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, padding: "6px 14px", background: "#f4faf6", borderBottom: "1px solid #e1efe5", fontSize: 11 }}>
+          <strong style={{ color: "#173b2b" }}>Bookmarks:</strong>
+          {bookmarks.map((bm) => (
+            <button
+              key={bm}
+              type="button"
+              className="kithaab-chip-btn"
+              onClick={() => goToSpreadPage(bm, bm > pageNum ? "next" : "prev")}
+            >
+              p.{bm}
+            </button>
+          ))}
+        </div>
+      )}
 
       <div
         className="kithaab-book-stage"
@@ -688,13 +770,49 @@ export function KithaabReader({
   books: KithaabBook[];
   courseTitle: string;
 }) {
+  const [search, setSearch] = useState("");
+  const [langFilter, setLangFilter] = useState("all");
+
   if (!books.length) return null;
 
+  const languages = Array.from(new Set(books.map((b) => b.language?.trim()).filter(Boolean))) as string[];
+  const filtered = books.filter((b) => {
+    const matchesLang = langFilter === "all" || (b.language ?? "").toLowerCase() === langFilter.toLowerCase();
+    const matchesText = !search.trim()
+      || `${b.title} ${b.author ?? ""} ${b.language ?? ""}`.toLowerCase().includes(search.trim().toLowerCase());
+    return matchesLang && matchesText;
+  });
+
   return (
-    <div className={`kithaab-cards-grid${books.length === 1 ? " single-book" : ""}`}>
-      {books.map((book) => (
-        <KithaabBookCard book={book} key={book.id} />
-      ))}
+    <div>
+      {books.length > 1 && (
+        <div className="manager-inline-action" style={{ marginBottom: 14, flexWrap: "wrap" }}>
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search book title or author…"
+            aria-label="Search Kithaab books"
+            style={{ minHeight: 38, padding: "6px 12px", borderRadius: 8, border: "1px solid #cbe0d0", fontSize: 13, minWidth: 220 }}
+          />
+          {languages.length > 0 && (
+            <select
+              value={langFilter}
+              onChange={(e) => setLangFilter(e.target.value)}
+              aria-label="Filter books by language"
+              style={{ minHeight: 38, padding: "6px 10px", borderRadius: 8, border: "1px solid #cbe0d0", fontSize: 13 }}
+            >
+              <option value="all">All Languages</option>
+              {languages.map((l) => <option key={l} value={l}>{l}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+      <div className={`kithaab-cards-grid${filtered.length === 1 ? " single-book" : ""}`}>
+        {filtered.map((book) => (
+          <KithaabBookCard book={book} key={book.id} />
+        ))}
+      </div>
     </div>
   );
 }

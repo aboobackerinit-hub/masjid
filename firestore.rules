@@ -48,7 +48,21 @@ service cloud.firestore {
     }
 
     match /liveClasses/{liveClassId} {
-      allow get, list: if signedIn();
+      allow get: if signedIn() && (
+        resource.data.tutorUid == request.auth.uid
+        || resource.data.studentUid == request.auth.uid
+        || resource.data.firstStudentUid == request.auth.uid
+      );
+      allow list, write: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if signedIn() && resource.data.recipientUid == request.auth.uid;
+      allow write: if false;
+    }
+
+    match /certificates/{certificateId} {
+      allow get, list: if signedIn() && resource.data.studentUid == request.auth.uid;
       allow write: if false;
     }
 

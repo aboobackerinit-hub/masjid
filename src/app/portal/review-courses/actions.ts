@@ -3,6 +3,7 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { invalidateAcademyCatalogCache } from "@/lib/courses";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission } from "@/lib/firebase/server-auth";
 
@@ -42,6 +43,7 @@ export async function reviewCourseAction(formData: FormData) {
   } catch {
     redirect("/portal/review-courses?error=review");
   }
+  invalidateAcademyCatalogCache();
   revalidatePath("/");
   revalidatePath("/courses");
   revalidatePath("/portal/review-courses");

@@ -7,7 +7,13 @@ import { getFirebaseClient } from "@/lib/firebase/client";
 
 type JoinRole = "student" | "tutor" | "mentor";
 
-export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRole }) {
+export function RegisterForm({
+  initialRole = "student",
+  tutorAgreement = null,
+}: {
+  initialRole?: JoinRole;
+  tutorAgreement?: { version: string; title: string; body: string } | null;
+}) {
   const role: JoinRole = initialRole;
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -26,6 +32,13 @@ export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRo
     const password = String(form.get("password") ?? "");
     const phone = String(form.get("phone") ?? "").trim();
     const notes = String(form.get("notes") ?? "").trim();
+    const acceptedAgreement = role === "tutor" && tutorAgreement ? form.get("acceptAgreement") === "on" : true;
+
+    if (!acceptedAgreement) {
+      setError("Please read and accept the Masjid Academy Tutor Agreement before submitting your application.");
+      setPending(false);
+      return;
+    }
 
     if (fullName.length < 2 || fullName.length > 100 || password.length < 6) {
       setError("Enter your name and use a password with at least 6 characters.");
@@ -46,7 +59,15 @@ export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRo
         const res = await fetch("/api/auth/apply-staff", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ idToken, role, fullName, phone, notes }),
+          body: JSON.stringify({
+            idToken,
+            role,
+            fullName,
+            phone,
+            notes,
+            agreementVersion: tutorAgreement?.version ?? null,
+            acceptedAgreement,
+          }),
         });
         const data = await res.json();
         if (!res.ok) throw new Error(res.status === 503 ? "firebase-server-not-configured" : (data.error ?? "Application could not finish."));
@@ -96,6 +117,20 @@ export function RegisterForm({ initialRole = "student" }: { initialRole?: JoinRo
         <>
           <label>Phone / WhatsApp number<input name="phone" type="tel" required maxLength={30} placeholder="+91 98765 43210" /></label>
           <label>Qualification &amp; experience<textarea name="notes" rows={2} maxLength={1000} placeholder={role === "tutor" ? "Subjects you teach, qualification, and experience" : "Mentoring background and availability"} /></label>
+          {role === "tutor" && tutorAgreement && (
+            <div style={{ padding: 12, borderRadius: 10, border: "1px solid #d5e8da", background: "#f4faf6", marginBottom: 8 }}>
+              <strong style={{ display: "block", fontSize: 13, color: "#0b5135" }}>
+                {tutorAgreement.title} ({tutorAgreement.version})
+              </strong>
+              <div style={{ maxHeight: 150, overflowY: "auto", margin: "8px 0", padding: 10, background: "#ffffff", borderRadius: 8, border: "1px solid #e1efe5", fontSize: 12, whiteSpace: "pre-wrap", color: "#173b2b" }}>
+                {tutorAgreement.body}
+              </div>
+              <label style={{ flexDirection: "row", alignItems: "center", gap: 8, fontSize: 12 }}>
+                <input type="checkbox" name="acceptAgreement" required style={{ width: 16, height: 16 }} />
+                <span>I accept the Tutor Agreement ({tutorAgreement.version})</span>
+              </label>
+            </div>
+          )}
         </>
       )}
       {error && <p className="form-notice form-error" role="alert">{error}</p>}

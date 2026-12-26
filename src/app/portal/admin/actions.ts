@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
+import { ensureStudentId } from "@/lib/student-ids";
 
 const managerPermissions = [
   "courses.read", "courses.approve", "courses.manage",
@@ -121,6 +122,9 @@ export async function createAcademyUserAction(formData: FormData) {
     await db.collection("auditLogs").add({
       actorUid: identity.uid, action: "user.provisioned", targetId: userRecord.uid, role, createdAt: FieldValue.serverTimestamp(),
     });
+    if (role === "student") {
+      await ensureStudentId(userRecord.uid);
+    }
   } catch {
     redirect("/portal/admin?error=create-user");
   }
@@ -178,7 +182,40 @@ export async function editAcademyUserAction(formData: FormData) {
     actorUid: identity.uid, action: "user.edited", targetId: targetUid, role, approvalStatus,
     createdAt: FieldValue.serverTimestamp(),
   });
+  if (role === "student") {
+    await ensureStudentId(targetUid);
+  }
   revalidatePath("/portal/admin");
   revalidatePath("/portal/manager");
   redirect("/portal/admin?updated=1");
+}
+
+export async function savePlatformSettingsAction(formData: FormData) {
+  const identity = await requireSuperAdmin();
+  const rawMinutes = Number(formData.get("attendanceRequiredMinutes") ?? "22");
+  const attendanceRequiredMinutes = [20, 22].includes(rawMinutes) ? rawMinutes : 22;
+  const requireOverlappingPresence = formData.get("requireOverlappingPresence") === "on";
+  const defaultClassRemunerationInr = Math.max(0, Math.min(50000, Number(formData.get("defaultClassRemunerationInr") ?? "250") || 250));
+
+  const { db } = getFirebaseAdmin();
+  await db.collection("academySettings").doc("public").set({
+    attendanceRequiredMinutes,
+    requireOverlappingPresence,
+    defaultClassRemunerationInr,
+    updatedBy: identity.uid,
+    updatedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+
+  await db.collection("auditLogs").add({
+    actorUid: identity.uid,
+    action: "platform.settings_updated",
+    targetId: "academySettings/public",
+    attendanceRequiredMinutes,
+    requireOverlappingPresence,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  revalidatePath("/portal/admin");
+  revalidatePath("/portal/classroom/[id]", "page");
+  redirect("/portal/admin?settings=1");
 }

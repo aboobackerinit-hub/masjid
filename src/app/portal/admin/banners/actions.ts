@@ -5,6 +5,7 @@ import { getStorage } from "firebase-admin/storage";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { deleteCloudinaryImage } from "@/lib/cloudinary";
+import { invalidateAcademyCatalogCache } from "@/lib/courses";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
 
@@ -34,6 +35,7 @@ function parseDateValue(raw: string, endOfDay = false) {
 }
 
 function revalidateBannerViews() {
+  invalidateAcademyCatalogCache();
   revalidatePath("/");
   revalidatePath("/portal/admin");
   revalidatePath("/portal/admin/banners");

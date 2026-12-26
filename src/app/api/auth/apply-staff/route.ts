@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
+import { getActiveTutorAgreement } from "@/lib/legal";
+import { verifyTurnstileToken } from "@/lib/turnstile";
 
 export const runtime = "nodejs";
 
@@ -17,11 +19,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Firebase server authentication is not configured." }, { status: 503 });
   }
 
-  let body: { idToken?: string; role?: string; fullName?: string; phone?: string; notes?: string };
+  let body: { idToken?: string; role?: string; fullName?: string; phone?: string; notes?: string; agreementVersion?: string | null; acceptedAgreement?: boolean; turnstileToken?: string };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid application request." }, { status: 400 });
+  }
+
+  const turnstileOk = await verifyTurnstileToken(body.turnstileToken);
+  if (!turnstileOk) {
+    return NextResponse.json({ error: "Security verification failed. Refresh and try again." }, { status: 400 });
   }
 
   const role = String(body.role ?? "").trim();
@@ -32,6 +39,11 @@ export async function POST(request: NextRequest) {
 
   if (!idToken || idToken.length > 20000 || !["tutor", "mentor"].includes(role)) {
     return NextResponse.json({ error: "Invalid role or token." }, { status: 400 });
+  }
+
+  const activeAgreement = role === "tutor" ? await getActiveTutorAgreement() : null;
+  if (role === "tutor" && activeAgreement && !body.acceptedAgreement) {
+    return NextResponse.json({ error: "Please accept the active Masjid Academy Tutor Agreement." }, { status: 400 });
   }
 
   try {
@@ -76,6 +88,16 @@ export async function POST(request: NextRequest) {
     }, { merge: true });
 
     await auth.revokeRefreshTokens(uid);
+    if (role === "tutor" && activeAgreement && body.acceptedAgreement) {
+      const safeVer = activeAgreement.version.replace(/[^A-Za-z0-9_.-]/g, "_");
+      await db.collection("tutorAgreements").doc(`${uid}_${safeVer}`).set({
+        tutorUid: uid,
+        tutorName: displayName,
+        agreementVersion: activeAgreement.version,
+        status: "accepted",
+        acceptedAt: FieldValue.serverTimestamp(),
+      });
+    }
     return NextResponse.json({ ok: true, role, approvalStatus: "pending" });
   } catch {
     return NextResponse.json({ error: "Could not submit staff application." }, { status: 401 });

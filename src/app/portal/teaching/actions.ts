@@ -254,3 +254,42 @@ export async function submitTaqreerReportAction(formData: FormData) {
   revalidatePath("/portal/teaching");
   redirect("/portal/teaching?saved=taqreer#taqreer");
 }
+
+export async function acceptTutorAgreementAction(formData: FormData) {
+  const identity = await requireApprovedTutor();
+  const acceptedVersion = String(formData.get("agreementVersion") ?? "").trim().slice(0, 32);
+  const confirmed = formData.get("acceptAgreement") === "on";
+  if (!acceptedVersion || !confirmed) {
+    redirect("/portal/teaching?error=agreement");
+  }
+
+  const { db } = getFirebaseAdmin();
+  const [agreementDoc, tutorProfile] = await Promise.all([
+    db.collection("academySettings").doc("tutorAgreement").get(),
+    db.collection("profiles").doc(identity.uid).get(),
+  ]);
+  const activeVersion = agreementDoc.exists ? String(agreementDoc.data()?.version ?? "") : acceptedVersion;
+  const safeVersion = (activeVersion || acceptedVersion).replace(/[^A-Za-z0-9_.-]/g, "_");
+  const matId = String(tutorProfile.data()?.matId ?? "");
+
+  await db.collection("tutorAgreements").doc(`${identity.uid}_${safeVersion}`).set({
+    tutorUid: identity.uid,
+    matId: matId || null,
+    tutorName: identity.displayName,
+    agreementVersion: activeVersion || acceptedVersion,
+    status: "accepted",
+    acceptedAt: FieldValue.serverTimestamp(),
+  });
+
+  await db.collection("auditLogs").add({
+    actorUid: identity.uid,
+    action: "tutor_agreement.accepted",
+    targetId: `${identity.uid}_${safeVersion}`,
+    agreementVersion: activeVersion || acceptedVersion,
+    createdAt: FieldValue.serverTimestamp(),
+  });
+
+  revalidatePath("/portal/teaching");
+  revalidatePath("/portal/admin/legal");
+  redirect("/portal/teaching?saved=agreement");
+}

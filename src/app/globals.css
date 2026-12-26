@@ -1407,6 +1407,8 @@ body:has(.tutor-dash-page) .site-header .header-actions { display: none !importa
 .course-detail-page .enroll-benefits span, .course-detail-page .eyebrow { color: #16834a !important; }
 .portal-page input, .portal-page select, .portal-page textarea,
 .tutor-dash-page input, .tutor-dash-page select, .tutor-dash-page textarea { background: #ffffff !important; color: #123b28 !important; border-color: #cfe0d3 !important; }
+.portal-page input[type="checkbox"], .manager-form-options input[type="checkbox"], .tutor-dash-page input[type="checkbox"] { width: 18px !important; height: 18px !important; min-height: 18px !important; padding: 0 !important; margin: 0; flex: 0 0 18px; accent-color: #16834a; }
+.portal-page .manager-form-options label, .tutor-dash-page .manager-form-options label { color: #123b28 !important; font-size: 13px !important; font-weight: 600; cursor: pointer; }
 .portal-page .manager-sidebar nav a { color: #123b28 !important; }
 .portal-page .manager-sidebar nav a:hover, .portal-page .manager-sidebar nav a.active { background: #e8f5ec !important; color: #0b5135 !important; }
 .portal-page .button-primary,

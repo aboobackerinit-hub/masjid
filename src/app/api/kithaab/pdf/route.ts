@@ -67,6 +67,7 @@ export async function GET(request: NextRequest) {
 
   let resolvedPdfUrl = "";
   let fileTitle = "kithaab";
+  let allowDownload = true;
 
   if (materialId && /^[A-Za-z0-9_-]{1,128}$/.test(materialId)) {
     const matDoc = await db.collection("studyMaterials").doc(materialId).get();
@@ -90,6 +91,7 @@ export async function GET(request: NextRequest) {
     }
     resolvedPdfUrl = mat.pdfUrl ? String(mat.pdfUrl) : "";
     fileTitle = String(mat.title ?? "kithaab");
+    allowDownload = mat.allowDownload !== false;
   } else if (/^[A-Za-z0-9_-]{1,128}$/.test(courseId) && bookId) {
     const courseDoc = await db.collection("courses").doc(courseId).get();
     if (!courseDoc.exists) return NextResponse.json({ error: "Course not found" }, { status: 404 });
@@ -177,6 +179,7 @@ export async function GET(request: NextRequest) {
         "Content-Disposition": `inline; filename="${safeFilename}"`,
         "Cache-Control": "private, max-age=300",
         "X-Content-Type-Options": "nosniff",
+        "X-Download-Policy": allowDownload ? "allowed" : "view-only",
       },
     });
   } catch {
