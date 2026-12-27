@@ -1,5 +1,8 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { MailLineIcon, WhatsappLineIcon } from "@/components/social-icons";
 import {
   buildWhatsappChatUrl,
@@ -7,6 +10,9 @@ import {
 } from "@/lib/whatsapp";
 
 export function SiteFooter({ whatsappNumber }: { whatsappNumber?: string }) {
+  const pathname = usePathname();
+  if (pathname?.startsWith("/portal")) return null;
+
   const displayPhone = formatDisplayWhatsappNumber(whatsappNumber);
   const whatsappUrl = buildWhatsappChatUrl(
     whatsappNumber,

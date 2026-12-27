@@ -3,6 +3,7 @@ import { DM_Sans, Plus_Jakarta_Sans } from "next/font/google";
 import { PwaRegister } from "@/components/pwa-register";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
+import { UsthadChatbot } from "@/components/usthad-chatbot";
 import { getOfficialWhatsappNumber } from "@/lib/courses";
 import "./globals.css";
 
@@ -18,8 +19,10 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
   themeColor: "#0b5135",
-  colorScheme: "light dark",
+  colorScheme: "light",
 };
 
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
@@ -32,6 +35,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         <SiteHeader whatsappNumber={officialWhatsapp} />
         <main>{children}</main>
         <SiteFooter whatsappNumber={officialWhatsapp} />
+        <UsthadChatbot whatsappNumber={officialWhatsapp} />
       </body>
     </html>
   );

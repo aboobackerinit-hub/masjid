@@ -119,7 +119,7 @@ export async function issueCertificateAction(formData: FormData) {
     redirect("/portal/certificates?error=duplicate");
   }
 
-  const studentId = (await ensureStudentId(studentUid)) ?? String(studentDoc.data()?.studentId ?? "MA000000");
+  const studentId = (await ensureStudentId(studentUid)) ?? String(studentDoc.data()?.studentId ?? "MA00");
   const studentName = String(studentDoc.data()?.displayName ?? "Student");
   const courseTitle = String(courseDoc.data()?.title ?? "Course");
   const year = (completionDate || new Date().toISOString().slice(0, 10)).slice(0, 4);

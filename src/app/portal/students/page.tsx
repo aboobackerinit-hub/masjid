@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { PaginationBar } from "@/components/pagination-bar";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission } from "@/lib/firebase/server-auth";
-import { backfillMissingStudentIds } from "@/lib/student-ids";
+import { backfillMissingStudentIds, parseStudentIdNumber, STUDENT_ID_REGEX } from "@/lib/student-ids";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +35,7 @@ export default async function StudentsDirectoryPage({
   ]);
 
   const missingIds = studentsSnap.docs
-    .filter((doc) => !/^MA\d{6,}$/i.test(String(doc.data().studentId ?? "")))
+    .filter((doc) => !STUDENT_ID_REGEX.test(String(doc.data().studentId ?? "")))
     .map((doc) => doc.id);
   const backfilled = missingIds.length ? await backfillMissingStudentIds(missingIds) : new Map<string, string>();
 
@@ -89,7 +89,7 @@ export default async function StudentsDirectoryPage({
       if (!q) return true;
       return `${s.studentId} ${s.name} ${s.email} ${s.phone} ${s.guardianName} ${s.tutorName}`.toLowerCase().includes(q);
     })
-    .sort((a, b) => a.studentId.localeCompare(b.studentId));
+    .sort((a, b) => (parseStudentIdNumber(a.studentId) - parseStudentIdNumber(b.studentId)) || a.studentId.localeCompare(b.studentId));
 
   const STUDENT_PAGE_SIZE = 50;
   const studentTotalPages = Math.max(1, Math.ceil(students.length / STUDENT_PAGE_SIZE));
@@ -108,7 +108,7 @@ export default async function StudentsDirectoryPage({
 
         <div className="portal-topline">
           <div>
-            <span className="eyebrow">Permanent Student IDs · MA000001+</span>
+            <span className="eyebrow">Permanent Student IDs · MA01+</span>
             <h1>Student Directory</h1>
             <p className="portal-subtle-copy">Search students by Student ID, name, guardian, or tutor; manage profiles and export reports.</p>
           </div>
@@ -118,7 +118,7 @@ export default async function StudentsDirectoryPage({
         <form method="GET" action="/portal/students" className="manager-announcement-form" style={{ marginBottom: 20 }}>
           <div className="manager-form-grid">
             <label>Search (ID, Name, Email, Guardian, Phone)
-              <input name="q" defaultValue={params.q ?? ""} placeholder="MA000001 or student name" />
+              <input name="q" defaultValue={params.q ?? ""} placeholder="MA01 or student name" />
             </label>
             <label>Student Status
               <select name="status" defaultValue={statusFilter}>

@@ -515,7 +515,7 @@ export default async function ManagerPortalPage({
         <div className="manager-form-grid">
           <label className="manager-form-wide">
             Search Student ID, Name, Email, Phone, or Course
-            <input name="q" defaultValue={params.q ?? ""} placeholder="MA000001, student name, email, or course title" />
+            <input name="q" defaultValue={params.q ?? ""} placeholder="MA01, student name, email, or course title" />
           </label>
         </div>
         <div className="manager-inline-action" style={{ marginTop: 10 }}>

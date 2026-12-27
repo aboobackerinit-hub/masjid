@@ -7,6 +7,7 @@ import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admi
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
 import { getAllCourseModulesMap, type AcademyModuleRow } from "@/lib/courses";
 import { getActiveTutorAgreement, hasTutorAcceptedVersion } from "@/lib/legal";
+import { ensureTutorMatId, TUTOR_MAT_ID_REGEX } from "@/lib/student-ids";
 
 export const dynamic = "force-dynamic";
 
@@ -162,17 +163,11 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       };
     });
   const tutorProfile = tutorProfileDoc.data() ?? {};
-  let matId = tutorProfile.matId ? String(tutorProfile.matId) : "";
+  let matId = tutorProfile.matId && TUTOR_MAT_ID_REGEX.test(String(tutorProfile.matId))
+    ? String(tutorProfile.matId)
+    : "";
   if (!matId && identity.role === "tutor") {
-    const allTutorsSnap = await db.collection("profiles").where("role", "==", "tutor").get();
-    const existingIds = allTutorsSnap.docs
-      .map((d) => String(d.data().matId ?? ""))
-      .filter((v) => /^MAT-\d{3}$/.test(v));
-    const nextNum = existingIds.length
-      ? Math.max(...existingIds.map((v) => Number(v.slice(4)))) + 1
-      : 1;
-    matId = `MAT-${String(nextNum).padStart(3, "0")}`;
-    await db.collection("profiles").doc(identity.uid).set({ matId }, { merge: true });
+    matId = (await ensureTutorMatId(identity.uid)) ?? "";
   }
   const bankDetails = (tutorProfile.bankDetails ?? {}) as { accountHolder?: string; accountNumber?: string; bankName?: string; ifscCode?: string };
   const bankLocked = Boolean(tutorProfile.bankDetailsSubmitted) && !isSuperAdmin;
@@ -329,7 +324,6 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
   };
 
   return <section className="section portal-page tutor-dash-page"><div className="shell tutor-dash-shell">
-    <div className="portal-subnav"><Link className="back-link" href={isSuperAdmin ? "/portal/admin" : "/portal"}>← {isSuperAdmin ? "Admin overview" : "Portal home"}</Link><span className="eyebrow">MASJID ACADEMY · TUTOR PANEL</span></div>
     <div className="tutor-dash-layout">
       <aside className="tutor-sidebar">
         <div className="tutor-sidebar-user">
@@ -352,11 +346,14 @@ export default async function TeachingPage({ searchParams }: { searchParams: Pro
       </aside>
 
       <main className="tutor-dash-main" id="dashboard">
-        <div className="portal-stats">
-          <article><span>Assigned courses</span><strong>{courses.length}</strong></article>
-          <article><span>Assigned students</span><strong>{assignedStudents.length}</strong></article>
-          <article><span>Active live classes</span><strong>{activeLiveClasses.length}</strong></article>
-        </div>
+        <div className="portal-subnav"><Link className="back-link" href={isSuperAdmin ? "/portal/admin" : "/portal"}>← {isSuperAdmin ? "Admin overview" : "Portal home"}</Link><span className="eyebrow">MASJID ACADEMY · TUTOR PANEL</span></div>
+        {activeTab === "dashboard" && (
+          <div className="portal-stats">
+            <article><span>Assigned courses</span><strong>{courses.length}</strong></article>
+            <article><span>Assigned students</span><strong>{assignedStudents.length}</strong></article>
+            <article><span>Active live classes</span><strong>{activeLiveClasses.length}</strong></article>
+          </div>
+        )}
 
         {params.live === "started" && <p className="form-notice form-success" role="status">Live class started! Your assigned students and mentor can join now.</p>}
         {params.live === "ended" && <p className="form-notice form-success" role="status">Live class marked as ended.</p>}

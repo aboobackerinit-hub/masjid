@@ -7,7 +7,7 @@ import { toggleProgressItemAction } from "@/app/portal/progress/actions";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, getFirebaseProfile } from "@/lib/firebase/server-auth";
 import { getPublishedAnnouncements, getPublishedStudyMaterials, getVideoEmbedUrl, mapFirebaseCourse, type Course, type StudyMaterial } from "@/lib/courses";
-import { ensureStudentId } from "@/lib/student-ids";
+import { ensureStudentId, STUDENT_ID_REGEX } from "@/lib/student-ids";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +49,7 @@ export default async function PortalPage({ searchParams }: { searchParams: Promi
 
   if (role === "student") {
     const { db } = getFirebaseAdmin();
-    const existingStudentId = profile?.studentId && /^MA\d{6,}$/i.test(String(profile.studentId))
+    const existingStudentId = profile?.studentId && STUDENT_ID_REGEX.test(String(profile.studentId))
       ? String(profile.studentId)
       : "";
     studentIdBadge = existingStudentId || ((await ensureStudentId(identity.uid)) ?? "");

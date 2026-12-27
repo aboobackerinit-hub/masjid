@@ -317,7 +317,7 @@ export default async function AdminPage({
 
     <div className="admin-section-head"><div><span className="eyebrow">Site-wide controls</span><h2>All academy workspaces</h2></div><p>Open any role workspace directly: Manager media &amp; academics, Student 360°, Finance, Smart Classes, Exams, Certificates, Tickets, Legal &amp; Policies.</p></div>
     <div className="admin-control-grid">
-      <Link href="/portal/students"><span aria-hidden="true">◎</span><div><strong>Student Directory &amp; 360° Records</strong><small>Permanent IDs (MA000001+), guardian profiles, transfers &amp; CSV export.</small></div><b aria-hidden="true">→</b></Link>
+      <Link href="/portal/students"><span aria-hidden="true">◎</span><div><strong>Student Directory &amp; 360° Records</strong><small>Permanent IDs (MA01+), guardian profiles, transfers &amp; CSV export.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/finance"><span aria-hidden="true">₹</span><div><strong>Finance &amp; Qard Hasan Ledger</strong><small>Fee collections, expenses, net balance, interest-free loans &amp; CSV.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/schedules"><span aria-hidden="true">◷</span><div><strong>Smart Class Calendar &amp; Attendance Audit</strong><small>Scheduled classes, reschedule approvals, cancellations &amp; log corrections.</small></div><b aria-hidden="true">→</b></Link>
       <Link href="/portal/exams"><span aria-hidden="true">✓</span><div><strong>Online Exams &amp; Question Bank</strong><small>MCQ tests across Arabic Grammar, Aqeedah, Hadith &amp; course quizzes.</small></div><b aria-hidden="true">→</b></Link>
@@ -374,7 +374,7 @@ export default async function AdminPage({
       {params.to && <input type="hidden" name="to" value={params.to} />}
       <div className="manager-form-grid">
         <label>Search Users (Name, Email, Student ID)
-          <input name="userQ" defaultValue={params.userQ ?? ""} placeholder="MA000001, name, or email" />
+          <input name="userQ" defaultValue={params.userQ ?? ""} placeholder="MA01, name, or email" />
         </label>
         <label>Filter by Role
           <select name="userRole" defaultValue={userRoleFilter}>
