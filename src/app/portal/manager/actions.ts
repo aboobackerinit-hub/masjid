@@ -4,10 +4,12 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { CLEAR_PENDING_CV_FIELDS, destroyPendingCvFromProfile } from "@/lib/applicant-cv";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity, hasWorkspacePermission, type FirebaseIdentity } from "@/lib/firebase/server-auth";
 import { invalidateAcademyCatalogCache } from "@/lib/courses";
 import { createNotification } from "@/lib/notifications";
+import { ensureTutorMatId } from "@/lib/student-ids";
 import { formatStoredWhatsappNumber, normalizeWhatsappDigits } from "@/lib/whatsapp";
 
 type Permission = "courses.manage" | "enrollments.manage" | "applications.manage" | "payments.refund" | "announcements.manage";
@@ -248,22 +250,39 @@ export async function reviewApplicationAction(formData: FormData) {
   try {
     const ref = db.collection("profiles").doc(targetUser);
     const status = decision === "approve" ? "approved" : "rejected";
+    let reviewedRole = "";
+    let pendingProfileData: Record<string, unknown> | undefined;
     await db.runTransaction(async (transaction) => {
       const snap = await transaction.get(ref);
-      const role = snap.data()?.role;
-      if (!snap.exists || !["tutor", "mentor"].includes(role) || snap.data()?.approvalStatus !== "pending") throw new Error("not pending");
-      transaction.update(ref, { approvalStatus: status, updatedAt: FieldValue.serverTimestamp() });
+      const snapData = snap.data();
+      const role = snapData?.role;
+      if (!snap.exists || !["tutor", "mentor"].includes(role) || snapData?.approvalStatus !== "pending") throw new Error("not pending");
+      reviewedRole = String(role);
+      pendingProfileData = snapData;
+      transaction.update(ref, {
+        approvalStatus: status,
+        ...CLEAR_PENDING_CV_FIELDS,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       transaction.set(db.collection("auditLogs").doc(), {
         actorUid: identity.uid, action: "application.reviewed", targetId: targetUser, decision, createdAt: FieldValue.serverTimestamp(),
       });
     });
-    const target = await auth.getUser(targetUser);
+    const [target] = await Promise.all([
+      auth.getUser(targetUser),
+      destroyPendingCvFromProfile(pendingProfileData),
+    ]);
     const claims = target.customClaims ?? {};
-    await auth.setCustomUserClaims(targetUser, { ...claims, role: String((await ref.get()).data()?.role), approvalStatus: status });
+    await auth.setCustomUserClaims(targetUser, { ...claims, role: reviewedRole, approvalStatus: status });
+    if (decision === "approve" && reviewedRole === "tutor") {
+      await ensureTutorMatId(targetUser);
+    }
   } catch {
     redirect("/portal/manager?tab=applications&error=application");
   }
   revalidatePath("/portal/manager");
+  revalidatePath("/portal/admin");
+  revalidatePath("/portal/teaching");
   redirect("/portal/manager?tab=applications&saved=" + decision);
 }
 

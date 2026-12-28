@@ -63,7 +63,41 @@ export async function uploadImageToCloudinary(
   };
 }
 
-export async function deleteCloudinaryImage(publicId: string) {
+export async function uploadRawAssetToCloudinary(
+  file: File,
+  folder: "masjid-academy/cv-pending" | "masjid-academy/kithaab",
+): Promise<{ assetUrl: string; publicId: string }> {
+  const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signature = signParams({ folder, timestamp }, apiSecret);
+
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("folder", folder);
+  formData.append("timestamp", String(timestamp));
+  formData.append("api_key", apiKey);
+  formData.append("signature", signature);
+
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/raw/upload`, {
+    method: "POST",
+    body: formData,
+  });
+
+  const payload = await response.json();
+  if (!response.ok || !payload.secure_url || !payload.public_id) {
+    throw new Error(payload?.error?.message ?? "Cloudinary file upload failed.");
+  }
+
+  return {
+    assetUrl: String(payload.secure_url),
+    publicId: String(payload.public_id),
+  };
+}
+
+export async function deleteCloudinaryAsset(
+  publicId: string,
+  resourceType: "image" | "raw" | "video" = "image",
+) {
   if (!isCloudinaryConfigured() || !publicId) return;
   const { cloudName, apiKey, apiSecret } = getCloudinaryConfig();
   const timestamp = Math.floor(Date.now() / 1000);
@@ -75,10 +109,14 @@ export async function deleteCloudinaryImage(publicId: string) {
   formData.append("api_key", apiKey);
   formData.append("signature", signature);
 
-  await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/destroy`, {
+  await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/destroy`, {
     method: "POST",
     body: formData,
   }).catch(() => {});
+}
+
+export async function deleteCloudinaryImage(publicId: string) {
+  await deleteCloudinaryAsset(publicId, "image");
 }
 
 export function createCloudinaryUploadSignature(kind: "pdf" | "audio" | "image") {

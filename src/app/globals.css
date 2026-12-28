@@ -1295,6 +1295,7 @@ h1 em, h2 em { color: var(--green); font-weight: 500; }
 
 .auth-form .checkbox-label { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; cursor: pointer; font-size: 12px; }
 .auth-form input[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; padding: 0; margin: 0; accent-color: var(--green); flex: 0 0 16px; }
+.auth-form input[type="file"] { padding: 10px 12px; height: auto; cursor: pointer; }
 .about-cta .button-primary,
 .editorial-callout .button-primary,
 .editorial-page .editorial-callout a.button-primary,

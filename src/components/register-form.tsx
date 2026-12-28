@@ -32,10 +32,17 @@ export function RegisterForm({
     const password = String(form.get("password") ?? "");
     const phone = String(form.get("phone") ?? "").trim();
     const notes = String(form.get("notes") ?? "").trim();
+    const cvInput = form.get("cvFile");
+    const cvFile = cvInput instanceof File && cvInput.size > 0 ? cvInput : null;
     const acceptedAgreement = role === "tutor" && tutorAgreement ? form.get("acceptAgreement") === "on" : true;
 
     if (!acceptedAgreement) {
       setError("Please read and accept the Masjid Academy Tutor Agreement before submitting your application.");
+      setPending(false);
+      return;
+    }
+    if (cvFile && cvFile.size > 5 * 1024 * 1024) {
+      setError("CV / Resume file must be 5 MB or smaller.");
       setPending(false);
       return;
     }
@@ -56,6 +63,24 @@ export function RegisterForm({
       const idToken = await credential.user.getIdToken(true);
 
       if (role === "tutor" || role === "mentor") {
+        let cvMeta: { cvUrl?: string; cvPublicId?: string; cvResourceType?: string; cvFileName?: string } = {};
+        if (cvFile) {
+          const uploadForm = new FormData();
+          uploadForm.append("idToken", idToken);
+          uploadForm.append("file", cvFile);
+          const upRes = await fetch("/api/auth/upload-cv", { method: "POST", body: uploadForm });
+          const upData = await upRes.json().catch(() => ({}));
+          if (!upRes.ok) {
+            throw new Error(String(upData.error ?? "Could not upload CV file."));
+          }
+          cvMeta = {
+            cvUrl: upData.cvUrl,
+            cvPublicId: upData.cvPublicId,
+            cvResourceType: upData.cvResourceType,
+            cvFileName: upData.cvFileName,
+          };
+        }
+
         const res = await fetch("/api/auth/apply-staff", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -67,6 +92,7 @@ export function RegisterForm({
             notes,
             agreementVersion: tutorAgreement?.version ?? null,
             acceptedAgreement,
+            ...cvMeta,
           }),
         });
         const data = await res.json();
@@ -117,6 +143,15 @@ export function RegisterForm({
         <>
           <label>Phone / WhatsApp number<input name="phone" type="tel" required maxLength={30} placeholder="+91 98765 43210" /></label>
           <label>Qualification &amp; experience<textarea name="notes" rows={2} maxLength={1000} placeholder={role === "tutor" ? "Subjects you teach, qualification, and experience" : "Mentoring background and availability"} /></label>
+          <label>
+            Upload CV / Resume (PDF or DOC/DOCX, optional)
+            <input
+              name="cvFile"
+              type="file"
+              accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            />
+            <small>Max 5 MB · Automatically removed from server storage once approved or rejected.</small>
+          </label>
           {role === "tutor" && tutorAgreement && (
             <div style={{ padding: 12, borderRadius: 10, border: "1px solid #d5e8da", background: "#f4faf6", marginBottom: 8 }}>
               <strong style={{ display: "block", fontSize: 13, color: "#0b5135" }}>

@@ -3,9 +3,10 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { CLEAR_PENDING_CV_FIELDS, destroyPendingCvFromProfile } from "@/lib/applicant-cv";
 import { getFirebaseAdmin } from "@/lib/firebase/admin";
 import { getFirebaseIdentity } from "@/lib/firebase/server-auth";
-import { ensureStudentId } from "@/lib/student-ids";
+import { ensureStudentId, ensureTutorMatId } from "@/lib/student-ids";
 
 const managerPermissions = [
   "courses.read", "courses.approve", "courses.manage",
@@ -124,6 +125,8 @@ export async function createAcademyUserAction(formData: FormData) {
     });
     if (role === "student") {
       await ensureStudentId(userRecord.uid);
+    } else if (role === "tutor") {
+      await ensureTutorMatId(userRecord.uid);
     }
   } catch {
     redirect("/portal/admin?error=create-user");
@@ -170,13 +173,19 @@ export async function editAcademyUserAction(formData: FormData) {
   const permissions = role === "manager" ? (Array.isArray(user.customClaims?.permissions) && user.customClaims.permissions.length ? user.customClaims.permissions : managerPermissions) : [];
   if (role === "manager") claims.permissions = permissions;
   await auth.setCustomUserClaims(targetUid, claims);
+  const targetData = target.data();
+  const clearCv = targetData?.approvalStatus === "pending" && approvalStatus !== "pending";
   await profileRef.set({
     displayName,
     role,
     approvalStatus,
     permissions,
+    ...(clearCv ? CLEAR_PENDING_CV_FIELDS : {}),
     updatedAt: FieldValue.serverTimestamp(),
   }, { merge: true });
+  if (clearCv) {
+    await destroyPendingCvFromProfile(targetData);
+  }
   await auth.revokeRefreshTokens(targetUid);
   await db.collection("auditLogs").add({
     actorUid: identity.uid, action: "user.edited", targetId: targetUid, role, approvalStatus,
@@ -184,6 +193,8 @@ export async function editAcademyUserAction(formData: FormData) {
   });
   if (role === "student") {
     await ensureStudentId(targetUid);
+  } else if (role === "tutor" && approvalStatus === "approved") {
+    await ensureTutorMatId(targetUid);
   }
   revalidatePath("/portal/admin");
   revalidatePath("/portal/manager");

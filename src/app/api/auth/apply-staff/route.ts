@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { FieldValue } from "firebase-admin/firestore";
+import { destroyPendingCvFromProfile } from "@/lib/applicant-cv";
 import { getFirebaseAdmin, isFirebaseAdminConfigured } from "@/lib/firebase/admin";
 import { getActiveTutorAgreement } from "@/lib/legal";
 import { verifyTurnstileToken } from "@/lib/turnstile";
@@ -19,7 +20,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Firebase server authentication is not configured." }, { status: 503 });
   }
 
-  let body: { idToken?: string; role?: string; fullName?: string; phone?: string; notes?: string; agreementVersion?: string | null; acceptedAgreement?: boolean; turnstileToken?: string };
+  let body: {
+    idToken?: string;
+    role?: string;
+    fullName?: string;
+    phone?: string;
+    notes?: string;
+    agreementVersion?: string | null;
+    acceptedAgreement?: boolean;
+    turnstileToken?: string;
+    cvUrl?: string | null;
+    cvPublicId?: string | null;
+    cvResourceType?: string | null;
+    cvFileName?: string | null;
+  };
   try {
     body = await request.json();
   } catch {
@@ -61,8 +75,26 @@ export async function POST(request: NextRequest) {
       const existingRole = String(existing.data()?.role ?? "");
       const existingStatus = String(existing.data()?.approvalStatus ?? "");
       if (["super_admin", "manager"].includes(existingRole) || (["tutor", "mentor"].includes(existingRole) && existingStatus === "approved")) {
+        if (body.cvPublicId) {
+          await destroyPendingCvFromProfile({ cvPublicId: body.cvPublicId, cvResourceType: body.cvResourceType });
+        }
         return NextResponse.json({ error: "This account already holds an approved staff role." }, { status: 409 });
       }
+    }
+
+    const cvUrlRaw = String(body.cvUrl ?? "").trim().slice(0, 1000);
+    const cvPublicIdRaw = String(body.cvPublicId ?? "").trim().slice(0, 300);
+    const cvResourceTypeRaw = body.cvResourceType === "raw" ? "raw" : null;
+    const cvFileNameRaw = String(body.cvFileName ?? "").trim().slice(0, 140);
+    const hasValidCv = Boolean(
+      cvUrlRaw
+      && /^https:\/\/res\.cloudinary\.com\//i.test(cvUrlRaw)
+      && cvPublicIdRaw.startsWith("masjid-academy/cv-pending/"),
+    );
+
+    const existingData = existing.exists ? existing.data() : undefined;
+    if (hasValidCv && existingData?.cvPublicId && String(existingData.cvPublicId) !== cvPublicIdRaw) {
+      await destroyPendingCvFromProfile(existingData);
     }
 
     const user = await auth.getUser(uid);
@@ -82,6 +114,12 @@ export async function POST(request: NextRequest) {
       approvalStatus: "pending",
       phone: phone || null,
       applicationNotes: notes || null,
+      ...(hasValidCv ? {
+        cvUrl: cvUrlRaw,
+        cvPublicId: cvPublicIdRaw,
+        cvResourceType: cvResourceTypeRaw ?? "raw",
+        cvFileName: cvFileNameRaw || "applicant-cv.pdf",
+      } : {}),
       permissions: [],
       createdAt: existing.exists ? (existing.data()?.createdAt ?? FieldValue.serverTimestamp()) : FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),

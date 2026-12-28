@@ -21,7 +21,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <span className="eyebrow">{roleLabel} portal</span><h2>Log in to your account</h2><p className="auth-card-intro">{role === "student" ? "Enter the details you used when you joined." : `Sign in with your academy-approved ${role} account. Your workspace opens automatically.`}</p>
         {params.verification === "failed" && <div className="form-notice form-error" role="status">That verification link could not be used. Try requesting a fresh one.</div>}
         <LoginForm next={next} />
-        {role === "student" ? <p className="auth-switch">New to the academy? <Link href="/register">Create an account</Link></p> : <p className="auth-switch">Staff access requires academy approval. <Link href="/contact">Contact the academy</Link></p>}
+        {role === "student" ? (
+          <p className="auth-switch">New to the academy? <Link href="/register">Create an account</Link></p>
+        ) : (
+          <p className="auth-switch">
+            Want to join as a {role}?{" "}
+            <Link href={`/register?role=${role}`}>Apply as a {roleLabel} →</Link>{" "}
+            · <Link href="/contact">Contact</Link>
+          </p>
+        )}
       </div>
     </div></section>
   );
